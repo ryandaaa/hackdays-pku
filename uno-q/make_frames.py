@@ -50,7 +50,59 @@ FRAMES = {
         .............
     """,
     "FRAME_BLANK": "\n".join(["." * COLS] * ROWS),
+    # Game over: crossed-out eyes and a frown, like a device that blew its last fuse.
+    "FRAME_DEAD": """
+        .............
+        ..#.#...#.#..
+        ...#.....#...
+        ..#.#...#.#..
+        .............
+        ...#######...
+        ..#.......#..
+        .............
+    """,
 }
+
+# Remaining lives as three 3x3 hearts; a lost life keeps only its bottom dot.
+HEART_FULL = ["#.#", "###", ".#."]
+HEART_LOST = ["...", "...", ".#."]
+HEART_COLS = (0, 5, 10)
+
+
+def lives_frame(lives):
+    grid = [["."] * COLS for _ in range(ROWS)]
+    for i, col in enumerate(HEART_COLS):
+        heart = HEART_FULL if i < lives else HEART_LOST
+        for r, line in enumerate(heart):
+            for c, ch in enumerate(line):
+                grid[2 + r][col + c] = ch
+    return "\n".join("".join(row) for row in grid)
+
+
+def face_with_lives(lives):
+    rows = [l.strip() for l in FRAMES["FRAME_FACE"].strip().splitlines()]
+    last = ["."] * COLS
+    for i, col in enumerate((4, 6, 8)):
+        if i < lives:
+            last[col] = "#"
+    rows[7] = "".join(last)
+    return "\n".join(rows)
+
+
+def burst_frames():
+    # Rings expanding from the center: the "pop" before the dead face.
+    frames = []
+    cy, cx = 3.5, 6
+    for radius in (1.0, 2.2, 3.4, 4.6, 5.8):
+        rows = []
+        for r in range(ROWS):
+            row = ""
+            for c in range(COLS):
+                d = ((r - cy) ** 2 + ((c - cx) * 0.75) ** 2) ** 0.5
+                row += "#" if radius - 1.0 <= d < radius else "."
+            rows.append(row)
+        frames.append("\n".join(rows))
+    return frames
 
 
 def loading_frames():
@@ -88,9 +140,19 @@ def main():
         out.append(c_array(f"FRAME_LOADING_{i}", pack(art)))
     out.append(f"const uint32_t* LOADING_FRAMES[] = {{ {', '.join(f'FRAME_LOADING_{i}' for i in range(len(loading)))} }};")
     out.append(f"const int LOADING_FRAME_COUNT = {len(loading)};")
+    for lives in range(4):
+        out.append(c_array(f"FRAME_LIVES_{lives}", pack(lives_frame(lives))))
+        out.append(c_array(f"FRAME_FACE_LIVES_{lives}", pack(face_with_lives(lives))))
+    out.append("const uint32_t* LIVES_FRAMES[] = { FRAME_LIVES_0, FRAME_LIVES_1, FRAME_LIVES_2, FRAME_LIVES_3 };")
+    out.append("const uint32_t* FACE_LIVES_FRAMES[] = { FRAME_FACE_LIVES_0, FRAME_FACE_LIVES_1, FRAME_FACE_LIVES_2, FRAME_FACE_LIVES_3 };")
+    burst = burst_frames()
+    for i, art in enumerate(burst):
+        out.append(c_array(f"FRAME_BURST_{i}", pack(art)))
+    out.append(f"const uint32_t* BURST_FRAMES[] = {{ {', '.join(f'FRAME_BURST_{i}' for i in range(len(burst)))} }};")
+    out.append(f"const int BURST_FRAME_COUNT = {len(burst)};")
     path = Path(__file__).resolve().parent / "fix-the-circuit" / "sketch" / "frames.h"
     path.write_text("\n".join(out) + "\n")
-    print(f"wrote {path} ({len(FRAMES) + len(loading)} frames)")
+    print(f"wrote {path}")
 
 
 if __name__ == "__main__":

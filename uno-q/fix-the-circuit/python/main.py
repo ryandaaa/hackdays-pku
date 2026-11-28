@@ -13,13 +13,14 @@ from arduino.app_utils import *
 SERVER_URLS = ["http://192.168.1.92:3000", "http://msgpack-rpc-router:3001"]
 POLL_SECONDS = 0.5
 
-latest = {"value": "idle:0"}
+latest = {"value": "idle:0:3"}
 
 
 def fetch(url):
     with urllib.request.urlopen(url + "/api/last-result", timeout=1.5) as resp:
         data = json.load(resp)
-    return f"{data.get('state', 'idle')}:{int(data.get('seq', 0))}"
+    lives = max(0, min(3, int(data.get("lives", 3))))
+    return f"{data.get('state', 'idle')}:{int(data.get('seq', 0))}:{lives}"
 
 
 def poll_forever():
@@ -38,7 +39,7 @@ def poll_forever():
             print(f"game server: {found} online" if found else f"game server: offline ({last_error})", flush=True)
             current = found
         if not found:
-            latest["value"] = "idle:0"
+            latest["value"] = "idle:0:3"
         time.sleep(POLL_SECONDS)
 
 

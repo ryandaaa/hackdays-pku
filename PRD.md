@@ -180,9 +180,11 @@ Kalau salah: `is_correct: false`, `score_delta: 0`, `hint` berisi petunjuk ke-`a
 
 `GET /api/last-result` (untuk board UNO Q, PRD 11)
 ```json
-{ "state": "fixed", "seq": 17, "at": 1795842000000 }
+{ "state": "fixed", "seq": 17, "lives": 2, "at": 1795842000000 }
 ```
-`state`: `"idle"` (server baru jalan), `"loading"` (sedang minta kasus ke Gemini), `"fault"` (kasus tampil), `"wrong"` (jawaban salah), `"fixed"` (jawaban benar atau nyerah). `seq` naik 1 setiap kali state berubah, supaya board tahu ada kejadian baru walaupun state-nya sama (misalnya salah dua kali berturut-turut). `at`: waktu dalam milidetik.
+`state`: `"idle"` (server baru jalan), `"loading"` (sedang minta kasus ke Gemini), `"fault"` (kasus tampil), `"wrong"` (jawaban salah, nyawa masih ada), `"gameover"` (jawaban salah dan nyawa habis), `"fixed"` (jawaban benar atau nyerah).
+
+`lives` (0–3) dihitung server sendiri dengan aturan yang sama seperti client, jadi client tidak perlu mengirim apa pun: awal 3; `POST /api/case` dengan `round: 1` → kembali 3 (game baru); `POST /api/evaluate` salah → −1; kalau jadi 0, state `"gameover"` (bukan `"wrong"`). Reveal tidak mengurangi nyawa. `seq` naik 1 setiap kali state berubah, supaya board tahu ada kejadian baru walaupun state-nya sama (misalnya salah dua kali berturut-turut). `at`: waktu dalam milidetik.
 
 `case_id` tidak dikenal (misalnya server baru restart) → `404 { "error": "Kasus sudah kedaluwarsa, ambil kasus baru." }`. Client lalu otomatis mengambil kasus baru.
 
@@ -356,7 +358,12 @@ Board tetap bonus: pengerjaannya mulai 13:30, dikerjakan E dengan `prompts/5-bon
 
 Cara kerja:
 - Server sudah punya `GET /api/last-result` (PRD 5.2), dibuat A sejak awal karena hanya beberapa baris.
-- Di UNO Q jalan satu App (Arduino App Lab): program Python di sisi Linux membaca `/api/last-result` setiap 0,5 detik. Saat `seq` berubah, program memanggil fungsi di sketch (sisi mikrokontroler) lewat Bridge untuk menggambar di matriks LED 8×13: ✓ untuk `fixed`, ✗ untuk `wrong`, animasi titik berjalan untuk `loading`, wajah datar untuk `fault`, kosong untuk `idle`.
+- Sudah jalan di board (lihat `uno-q/NOTES.md`). Program Python di board membaca `/api/last-result` setiap 0,5 detik; sketch menanyakannya lewat Bridge dan menggambar di matriks LED 8×13:
+  - `idle`: titik di tengah. `loading`: garis berjalan.
+  - `fault`: wajah datar + titik sisa nyawa di baris bawah.
+  - `wrong`: ✗ kedip 3×, lalu tiga hati (yang hilang tinggal satu titik).
+  - `gameover`: hati kosong berkedip, ledakan cincin, lalu wajah mati (mata ×).
+  - `fixed`: ✓.
 - Jalur ke laptop, urutan coba:
   1. Kabel USB-C + `adb reverse tcp:3000 tcp:3000`, supaya `http://localhost:3000` di board menuju laptop. Tidak bergantung Wi-Fi venue.
   2. Wi-Fi: board dan laptop di jaringan yang sama (hotspot HP kalau Wi-Fi venue memblokir), board membaca `http://<IP laptop>:3000`.
