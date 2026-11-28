@@ -1160,7 +1160,9 @@ export function createBoard(rootElement) {
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
+  // Real-time shadows are off: they cost ~40% of the frame on an Intel iGPU while orbiting.
+  // Objects are grounded with cheap contact shadows instead (addContactShadow).
+  renderer.shadowMap.enabled = false;
   // Perf (Intel iGPU ran at ~7 fps): plain PCF, and the shadow map is only redrawn
   // when objects on the desk move (markShadowsDirty), not on every frame.
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1241,6 +1243,16 @@ export function createBoard(rootElement) {
   multimeter.rotation.y = -0.42;
   multimeter.scale.setScalar(0.72);
   scene.add(multimeter);
+
+  // Contact shadows (children, so they follow shake animations). Sizes are in each object's
+  // local units; the multimeter group is scaled, so its size is given unscaled.
+  function addContactShadow(obj, width, depth, opacity) {
+    if (!assetModels?.createContactShadow) return;
+    obj.add(assetModels.createContactShadow(width, depth, opacity));
+  }
+  addContactShadow(devBoard, 8.6, 7.0, 0.6);
+  addContactShadow(breadboard, 9.6, 7.0, 0.45);
+  addContactShadow(multimeter, 9.5, 17.5, 0.55);
 
   scene.updateMatrixWorld(true);
 
@@ -1447,10 +1459,15 @@ export function createBoard(rootElement) {
   }
 
   const projVec = new THREE.Vector3();
+  // Viewport size cached by handleResize: reading clientWidth here after the previous label
+  // writes forced a synchronous layout on every call.
+  let viewW = 1;
+  let viewH = 1;
+
   function updatePinLabelPositions() {
     if (actionTarget) positionLedAction();
-    const w = viewport.clientWidth;
-    const h = viewport.clientHeight;
+    const w = viewW;
+    const h = viewH;
     if (w <= 0 || h <= 0) return;
 
     for (const item of activePinLabels) {
@@ -1468,8 +1485,8 @@ export function createBoard(rootElement) {
         item.el.style.display = "none";
       } else {
         item.el.style.display = "";
-        item.el.style.left = `${x.toFixed(1)}px`;
-        item.el.style.top = `${y.toFixed(1)}px`;
+        // transform only: composited, no layout
+        item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
       }
     }
   }
@@ -1592,9 +1609,10 @@ export function createBoard(rootElement) {
     camResetEndMs = 0;
     requestRender();
   });
+  // Labels are repositioned once per rendered frame (in tick), not on every pointer event:
+  // OrbitControls fires "change" several times per frame while dragging.
   controls.addEventListener("change", () => {
     controlsSettled = false;
-    updatePinLabelPositions();
     requestRender();
   });
 
@@ -1945,8 +1963,9 @@ export function createBoard(rootElement) {
     model.getWorldPosition(wp);
     wp.y += 1.6;
     wp.project(camera);
-    ledActionBtn.style.left = `${((wp.x * 0.5 + 0.5) * viewport.clientWidth).toFixed(1)}px`;
-    ledActionBtn.style.top = `${((-wp.y * 0.5 + 0.5) * viewport.clientHeight).toFixed(1)}px`;
+    const x = (wp.x * 0.5 + 0.5) * viewW;
+    const y = (-wp.y * 0.5 + 0.5) * viewH;
+    ledActionBtn.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   function showLedAction(color) {
@@ -2754,6 +2773,8 @@ export function createBoard(rootElement) {
     readInsets();
     const w = Math.max(1, viewport.clientWidth);
     const h = Math.max(1, viewport.clientHeight);
+    viewW = w;
+    viewH = h;
     const freeW = Math.max(160, w - insets.left - insets.right);
     const freeH = Math.max(120, h - insets.top - insets.bottom);
     camera.aspect = w / h;
@@ -2876,6 +2897,7 @@ export function createBoard(rootElement) {
       renderer.dispose();
     },
   };
+  api._debug = { renderer, scene, camera, controls, devBoard, breadboard, multimeter, wiresGroup };
   window.__ftcBoard = api; // debugging handle for DevTools and automated checks
   return api;
 }

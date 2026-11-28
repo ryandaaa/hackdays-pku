@@ -561,6 +561,34 @@ export function createMultimeter() {
   return finalize(g);
 }
 
+// ---------- contact shadow ----------
+
+// Soft blob shadow on the desk (a transparent radial gradient), a cheap stand-in for real
+// shadow maps. Origin at the centre, flat on y = 0; add it as a child of the object it grounds.
+export function createContactShadow(width, depth, opacity = 0.55) {
+  const tex = canvasTexture(256, 256, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w / 2);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(0.55, "rgba(0,0,0,0.55)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    color: 0x000000,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    alphaMap: tex,
+  });
+  const m = mesh(new THREE.PlaneGeometry(width, depth), mat, "contact_shadow");
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.012;
+  m.renderOrder = -1;
+  return m;
+}
+
 // ---------- desk mat ----------
 
 export function createDeskMat() {
@@ -615,18 +643,24 @@ export function createDeskMat() {
       ctx.stroke();
       if (mm % 50 === 0 && mm > 0 && mm < D * 10) ctx.fillText(String(mm / 10), 1.2 * s, y);
     }
+    // Baked lighting: the mat is unlit (it covers most of the screen, and per-pixel PBR + shadow
+    // sampling on it cost ~half the frame on an Intel iGPU), so the desk-lamp falloff is painted in.
+    const lamp = ctx.createRadialGradient(w * 0.38, h * 0.42, h * 0.1, w * 0.45, h * 0.5, w * 0.75);
+    lamp.addColorStop(0, "rgba(255,240,214,0.10)");
+    lamp.addColorStop(0.55, "rgba(0,0,0,0)");
+    lamp.addColorStop(1, "rgba(0,0,0,0.35)");
+    ctx.fillStyle = lamp;
+    ctx.fillRect(0, 0, w, h);
     // ESD mat corner print.
     ctx.font = `700 ${Math.round(0.7 * s)}px ${readToken("--font-mono")}`;
     ctx.fillStyle = "rgba(232,238,242,0.35)";
     ctx.textAlign = "right";
     ctx.fillText("ESD SAFE · 10⁶–10⁹ Ω", w - 1.5 * s, 1.5 * s);
   });
-  const mat = tex
-    ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 })
-    : std(p.bg, { roughness: 0.95 });
+  const mat = tex ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshBasicMaterial({ color: p.bg });
   const m = mesh(new THREE.PlaneGeometry(W, D), mat, "desk_mat_surface");
   m.rotation.x = -Math.PI / 2;
-  m.receiveShadow = true;
+  m.receiveShadow = false;
   const g = new THREE.Group();
   g.name = "desk_mat";
   g.add(m);
