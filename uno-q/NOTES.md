@@ -38,8 +38,9 @@ App Lab desktop TIDAK diperlukan: semua lewat `adb` dari laptop.
 |---|---|
 | `idle` | satu titik di tengah |
 | `loading` | garis 3 titik berjalan |
-| `fault` | wajah datar |
-| `wrong` | ✗ kedip 3× lalu diam |
+| `fault` | wajah datar + titik sisa nyawa di baris bawah |
+| `wrong` | ✗ kedip 3×, lalu tiga hati (hati yang hilang tinggal satu titik) |
+| `gameover` | hati kosong kedip, ledakan cincin, lalu wajah mati (mata ×) |
 | `fixed` | ✓ |
 
 Gambar diubah di `uno-q/make_frames.py` (ASCII art), lalu `python3 uno-q/make_frames.py` untuk membuat ulang `sketch/frames.h`.
