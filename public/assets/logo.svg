@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" role="img" aria-label="Fix the Circuit!">
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 480 120" role="img" aria-label="Fix the Circuit!">
   <!-- SVG in <img> cannot load web fonts, so the stack starts with wide system faces. -->
   <text x="8" y="70" font-family="'Archivo', 'Arial Black', 'DejaVu Sans', sans-serif" font-weight="900" font-size="58" textLength="418" lengthAdjust="spacingAndGlyphs" fill="#e8eef2">Fix the Circuit</text>
   <!-- "!" as a vertical trace ending in a lit STATUS lamp. -->
