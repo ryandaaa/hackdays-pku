@@ -171,8 +171,8 @@ function renderLives(lostIndex = -1) {
     const img = document.createElement('img');
     img.src = ok ? 'assets/icons/fuse-ok.svg' : 'assets/icons/fuse-blown.svg';
     img.alt = ok ? 'Sekring utuh' : 'Sekring putus';
-    img.width = 18;
-    img.height = 40;
+    img.width = 28;
+    img.height = 28;
     img.className = 'fuse' + (ok ? '' : ' fuse--blown') + (i === lostIndex ? ' fuse--pop' : '');
     img.dataset.fallback = ok ? '▮' : '╳';
     wrap.appendChild(img);
