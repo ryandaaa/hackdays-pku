@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#e5e8f0" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="silverHeart" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#d5d9e2"/>
+      <stop offset="100%" stop-color="#9aa1b0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#silverHeart)" d="M12 20.5s-7.5-4.7-9.4-9.2C1.2 8 3 4.5 6.6 4.5c2 0 3.7 1 5.4 2.8 1.7-1.8 3.4-2.8 5.4-2.8 3.6 0 5.4 3.5 4 6.8-1.9 4.5-9.4 9.2-9.4 9.2z"/>
+</svg>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fix the Circuit!</title>
+  <title>cirlearn</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/board.css">
@@ -19,10 +19,19 @@
   <script type="module" src="assets/ui/panel-controls.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+    <defs>
+      <filter id="vapor-liquid-glass" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.014" numOctaves="2" seed="9" result="waveNoise"/>
+        <feGaussianBlur in="waveNoise" stdDeviation="3.5" result="softWave"/>
+        <feDisplacementMap in="SourceGraphic" in2="softWave" scale="24" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
   <!-- Start screen -->
   <section id="screen-start" class="screen screen--center">
     <div class="card start-card">
-      <h1 class="logo-wrap"><img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" width="320" height="96" data-fallback="Fix the Circuit!"></h1>
+      <h1 class="logo-wrap"><img src="assets/ui/cirlearn-logo.svg" alt="cirlearn" class="logo" width="260" height="64" data-fallback="cirlearn"></h1>
       <p class="lead">Jadi teknisi: baca cerita pelanggan, cari bug di kode Arduino, lalu ketik solusinya.</p>
       <div id="server-banner" class="banner" hidden>
         Server belum jalan. Coba mode latihan: <a href="?mock=1">buka dengan ?mock=1</a>
@@ -41,24 +50,27 @@
   <!-- Game screen -->
   <section id="screen-game" class="screen" hidden>
     <header class="hud">
-      <div class="hud__item" title="Skor">
-        <img src="assets/icons/score.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
-        <span class="hud__label">Skor</span>
-        <span id="hud-score" class="hud__value">0</span>
-        <span id="score-float" class="score-float" aria-hidden="true"></span>
-      </div>
-      <div class="hud__item" title="Streak">
-        <img src="assets/icons/streak.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
-        <span class="hud__label">Streak</span>
-        <span id="hud-streak" class="hud__value">0</span>
-      </div>
-      <div class="hud__item" title="Ronde">
-        <img src="assets/icons/round.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
-        <span class="hud__label">Ronde</span>
-        <span id="hud-round" class="hud__value">1</span>
+      <div class="hud-stats">
+        <div class="hud__item" title="Skor">
+          <img src="assets/icons/score.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
+          <span class="hud__label">Skor</span>
+          <span id="hud-score" class="hud__value">0</span>
+          <span id="score-float" class="score-float" aria-hidden="true"></span>
+        </div>
+        <div class="hud__item" title="Streak">
+          <img src="assets/icons/streak.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
+          <span class="hud__label">Streak</span>
+          <span id="hud-streak" class="hud__value">0</span>
+        </div>
+        <div class="hud__item" title="Ronde">
+          <img src="assets/icons/round.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
+          <span class="hud__label">Ronde</span>
+          <span id="hud-round" class="hud__value">1</span>
+        </div>
       </div>
       <div id="hud-lives" class="hud__lives" aria-label="Nyawa"></div>
       <button id="btn-mute" class="btn btn--switch" aria-pressed="false">Suara <span id="mute-state" class="switch-state">ON</span></button>
+      <button id="btn-exit" type="button" class="btn btn--ghost" aria-label="Keluar ke menu awal" title="Keluar ke menu awal">Keluar</button>
     </header>
 
     <main class="layout">

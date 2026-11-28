@@ -1,6 +1,8 @@
 // Non-breaking UI enhancer for Fix the Circuit! (Owner: F)
-// Adds per-panel collapse toggles, Mode Bersih (clean 3D focus), and missing sound cues
-// without modifying C's game.js or B's board.js.
+// Adds PatternWaves (silk) shader backdrop, per-panel collapse toggles, Mode Bersih,
+// and missing sound cues without modifying C's game.js or B's board.js.
+
+import { mountPatternWavesBackdrop } from "./pattern-waves-bg.js";
 
 const clickAudio = new Audio("assets/sfx/click.wav");
 clickAudio.preload = "auto";
@@ -264,5 +266,6 @@ function attachSoundEnhancements() {
   });
 }
 
+mountPatternWavesBackdrop();
 attachPanelControls();
 attachSoundEnhancements();

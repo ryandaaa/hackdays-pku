@@ -22,6 +22,7 @@ const game = {
   muted: false,
   board: null,
   lastAction: null, // retry callback after a non-404 error
+  session: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -58,6 +59,27 @@ for (const name of ['correct', 'wrong', 'click', 'gameover', 'newcase']) {
   const a = new Audio(`assets/sfx/${name}.wav`);
   a.preload = 'auto';
   sfx[name] = a;
+}
+
+const bgm = new Audio('assets/sfx/bgm.mp3');
+bgm.loop = true;
+bgm.preload = 'auto';
+bgm.volume = 0.28;
+
+function syncBgm() {
+  bgm.muted = game.muted;
+  if (game.muted) {
+    bgm.pause();
+    return;
+  }
+  if (bgm.paused) {
+    try {
+      const p = bgm.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch {
+      /* autoplay blocked until gesture */
+    }
+  }
 }
 
 function play(name) {
@@ -169,15 +191,17 @@ function renderLives(lostIndex = -1) {
   for (let i = 0; i < MAX_LIVES; i++) {
     const ok = i < game.lives;
     const img = document.createElement('img');
-    img.src = ok ? 'assets/icons/fuse-ok.svg' : 'assets/icons/fuse-blown.svg';
-    img.alt = ok ? 'Sekring utuh' : 'Sekring putus';
-    img.width = 18;
-    img.height = 40;
+    img.src = ok ? 'assets/ui/heart-ok.svg' : 'assets/ui/heart-lost.svg';
+    img.alt = ok ? 'Nyawa utuh' : 'Nyawa hilang';
+    img.width = 20;
+    img.height = 20;
     img.className = 'fuse' + (ok ? '' : ' fuse--blown') + (i === lostIndex ? ' fuse--pop' : '');
-    img.dataset.fallback = ok ? '▮' : '╳';
+    img.dataset.fallback = ok ? '♥' : '♡';
     wrap.appendChild(img);
   }
-  wrap.setAttribute('aria-label', `Nyawa ${game.lives} dari ${MAX_LIVES}`);
+  const label = `Nyawa ${game.lives} dari ${MAX_LIVES}`;
+  wrap.setAttribute('aria-label', label);
+  wrap.title = `${label} (salah 3x = Game Over)`;
   applyImgFallbacks();
 }
 
@@ -244,6 +268,8 @@ function updateCharCount() {
 
 async function startGame() {
   play('click');
+  syncBgm();
+  game.session += 1;
   game.difficulty = document.querySelector('input[name="difficulty"]:checked')?.value || 'easy';
   game.score = 0;
   game.streak = 0;
@@ -252,6 +278,7 @@ async function startGame() {
   game.lives = MAX_LIVES;
   game.previousTitles = [];
   game.currentCase = null;
+  setBusy(false);
   renderHud();
   renderLives();
   showScreen('game');
@@ -280,12 +307,14 @@ async function loadCase() {
   game.board.setLoading(true);
   setBoardTone('loading');
 
+  const sid = game.session;
   try {
     const c = await getCase({
       difficulty: game.difficulty,
       round: game.round,
       previousTitles: game.previousTitles,
     });
+    if (sid !== game.session) return;
     game.currentCase = c;
     game.previousTitles = [...game.previousTitles, c.title].slice(-10);
     $('case-title').textContent = c.title;
@@ -300,13 +329,14 @@ async function loadCase() {
     setBusy(false);
     $('answer-input').focus();
   } catch (err) {
+    if (sid !== game.session) return;
     game.board.setLoading(false);
     $('case-title').textContent = 'Pelanggan tertahan di jalan';
     setBusy(false);
     game.lastAction = loadCase;
     showFeedback({ tone: 'error', main: err.message, retry: true });
   } finally {
-    $('loading-msg').hidden = true;
+    if (sid === game.session) $('loading-msg').hidden = true;
   }
 }
 
@@ -327,11 +357,14 @@ async function submitAnswer() {
     return;
   }
   setBusy(true);
+  const sid = game.session;
   try {
     const res = await evaluate({ caseId: game.currentCase.id, answer, attempt: game.attempt });
+    if (sid !== game.session) return;
     if (res.is_correct) onCorrect(res);
     else onWrong(res);
   } catch (err) {
+    if (sid !== game.session) return;
     if (handleExpired(err)) return;
     setBusy(false);
     game.lastAction = submitAnswer;
@@ -366,10 +399,13 @@ function onWrong(res) {
   play('wrong');
 
   if (game.lives <= 0) {
+    const sid = game.session;
     game.solved = true; // lock input until Game Over shows
     setBusy(false);
     showFeedback({ tone: 'fault', main: res.feedback, hint: res.hint });
-    setTimeout(gameOver, 1200);
+    setTimeout(() => {
+      if (sid === game.session) gameOver();
+    }, 1200);
     return;
   }
   setBusy(false);
@@ -383,8 +419,10 @@ async function giveUp() {
   if (game.busy || game.solved || !game.currentCase) return;
   play('click');
   setBusy(true);
+  const sid = game.session;
   try {
     const res = await reveal({ caseId: game.currentCase.id });
+    if (sid !== game.session) return;
     game.streak = 0;
     game.solved = true;
     renderHud();
@@ -399,6 +437,7 @@ async function giveUp() {
       next: true,
     });
   } catch (err) {
+    if (sid !== game.session) return;
     if (handleExpired(err)) return;
     setBusy(false);
     game.lastAction = giveUp;
@@ -434,6 +473,7 @@ function toggleMute() {
   $('mute-state').textContent = game.muted ? 'OFF' : 'ON';
   btn.setAttribute('aria-pressed', String(game.muted));
   if (game.board) game.board.setMuted(game.muted);
+  syncBgm();
 }
 
 function backToStart() {
@@ -441,6 +481,17 @@ function backToStart() {
   const best = loadBest();
   $('best-score').textContent = best ? `Skor tertinggi: ${best}` : '';
   $('btn-start').focus();
+}
+
+function exitToStart() {
+  play('click');
+  game.session += 1;
+  const best = loadBest();
+  if (game.score > best) saveBest(game.score);
+  setBusy(false);
+  $('loading-msg').hidden = true;
+  if (game.board) game.board.setLoading(false);
+  backToStart();
 }
 
 // ---------- Init ----------
@@ -457,6 +508,18 @@ function init() {
   $('btn-next').addEventListener('click', nextCase);
   $('btn-giveup').addEventListener('click', giveUp);
   $('btn-mute').addEventListener('click', toggleMute);
+  $('btn-exit')?.addEventListener('click', exitToStart);
+
+  const unlockBgm = (e) => {
+    if (e.target && e.target.closest?.('#btn-mute')) return;
+    if (!game.muted) syncBgm();
+    if (!bgm.paused) {
+      document.removeEventListener('pointerdown', unlockBgm);
+      document.removeEventListener('keydown', unlockBgm);
+    }
+  };
+  document.addEventListener('pointerdown', unlockBgm);
+  document.addEventListener('keydown', unlockBgm);
   $('btn-retry').addEventListener('click', () => {
     if (game.busy) return;
     const fn = game.lastAction || loadCase;
