@@ -1,0 +1,5 @@
+name: fix-the-circuit
+description: "Shows Fix the Circuit! game results on the LED matrix"
+icon: 🔧
+ports: []
+bricks: []
