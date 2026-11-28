@@ -10,8 +10,12 @@ import {
   pickWiringFallbackCase
 } from "./fallbackCases.js";
 import {
+  ANALOG_SENSOR_TYPES,
+  PWM_PINS,
+  WIRING_KEYS,
   evaluateAnswer,
   generateCase,
+  generateHintNote,
   generateWiringCase,
   generateWiringFeedback,
   getGeminiModel,
@@ -25,7 +29,7 @@ const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
 
 const PORT = Number.parseInt(process.env.PORT ?? "3000", 10) || 3000;
 const VALID_DIFFICULTIES = new Set(["easy", "medium", "hard"]);
-const WIRING_KEYS = ["led_red", "led_green", "buzzer", "sensor"];
+const REQUIRED_LEGACY_WIRING_KEYS = ["led_red", "led_green", "buzzer", "sensor"];
 const VALID_LED_POLARITIES = new Set(["normal", "reversed"]);
 const SCORE_BY_DIFFICULTY = {
   easy: 100,
@@ -36,7 +40,9 @@ const COMPONENT_LABELS = {
   led_red: "LED merah",
   led_green: "LED hijau",
   buzzer: "Buzzer",
-  sensor: "Sensor"
+  sensor: "Sensor",
+  servo: "Servo",
+  fan: "Kipas"
 };
 
 /**
@@ -77,8 +83,29 @@ function logRequest(method, endpoint, source, startMs) {
 }
 
 /**
+ * Validates and normalizes led_polarity object.
+ * @param {unknown} rawPol
+ */
+function validateLedPolarity(rawPol) {
+  if (rawPol === undefined) {
+    return { led_polarity: { red: "normal", green: "normal" } };
+  }
+  if (!rawPol || typeof rawPol !== "object" || Array.isArray(rawPol)) {
+    return { error: "Field led_polarity harus berupa objek." };
+  }
+  const red = String(rawPol.red ?? "").trim().toLowerCase();
+  const green = String(rawPol.green ?? "").trim().toLowerCase();
+  if (!VALID_LED_POLARITIES.has(red) || !VALID_LED_POLARITIES.has(green)) {
+    return {
+      error: "Nilai led_polarity.red dan led_polarity.green harus normal atau reversed."
+    };
+  }
+  return { led_polarity: { red, green } };
+}
+
+/**
  * Validates and normalizes player wiring and led_polarity input against a wiring case.
- * Returns `{ error }` with an Indonesian message on invalid input, or `{ wiring, led_polarity }`.
+ * Classic 4 keys are required; optional 3.0 keys (servo/fan) default to null for backward compatibility.
  * @param {object} body
  * @param {object} caseData
  */
@@ -88,7 +115,7 @@ function validateWiringSubmission(body, caseData) {
     return { error: "Field wiring wajib berupa objek." };
   }
 
-  for (const key of WIRING_KEYS) {
+  for (const key of REQUIRED_LEGACY_WIRING_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(rawWiring, key)) {
       return { error: `Field wiring.${key} wajib ada.` };
     }
@@ -99,7 +126,9 @@ function validateWiringSubmission(body, caseData) {
 
   for (const key of WIRING_KEYS) {
     const expectedPin = caseData.board_fixed.wiring[key];
-    const submitted = rawWiring[key];
+    const submitted = Object.prototype.hasOwnProperty.call(rawWiring, key)
+      ? rawWiring[key]
+      : null;
 
     if (expectedPin === null) {
       if (submitted !== null) {
@@ -135,21 +164,12 @@ function validateWiringSubmission(body, caseData) {
     normalizedWiring[key] = pin;
   }
 
-  let normalizedPolarity = { red: "normal", green: "normal" };
-  if (body.led_polarity !== undefined) {
-    const rawPol = body.led_polarity;
-    if (!rawPol || typeof rawPol !== "object" || Array.isArray(rawPol)) {
-      return { error: "Field led_polarity harus berupa objek." };
-    }
-    const red = String(rawPol.red ?? "").trim().toLowerCase();
-    const green = String(rawPol.green ?? "").trim().toLowerCase();
-    if (!VALID_LED_POLARITIES.has(red) || !VALID_LED_POLARITIES.has(green)) {
-      return { error: "Nilai led_polarity.red dan led_polarity.green harus normal atau reversed." };
-    }
-    normalizedPolarity = { red, green };
+  const polResult = validateLedPolarity(body.led_polarity);
+  if (polResult.error) {
+    return { error: polResult.error };
   }
 
-  return { wiring: normalizedWiring, led_polarity: normalizedPolarity };
+  return { wiring: normalizedWiring, led_polarity: polResult.led_polarity };
 }
 
 /**
@@ -165,6 +185,7 @@ function compareWiring(caseData, playerWiring, playerPolarity) {
   let correct = 0;
   let total = 0;
   const wrongPinSet = new Set();
+  const wrongComponents = [];
   const diffs = [];
 
   for (const key of WIRING_KEYS) {
@@ -173,7 +194,24 @@ function compareWiring(caseData, playerWiring, playerPolarity) {
 
     total += 1;
     const actualPin = playerWiring[key];
-    if (actualPin === expectedPin) {
+    const pinOk = actualPin === expectedPin;
+    let polarityOk = true;
+
+    if (key === "led_red" || key === "led_green") {
+      const color = key === "led_red" ? "red" : "green";
+      total += 1;
+      if (playerPolarity[color] === fixedPolarity[color]) {
+        correct += 1;
+      } else {
+        polarityOk = false;
+        wrongPinSet.add(actualPin);
+        diffs.push(
+          `Polaritas ${COMPONENT_LABELS[key]} masih terbalik (reversed, harusnya normal)`
+        );
+      }
+    }
+
+    if (pinOk) {
       correct += 1;
     } else {
       wrongPinSet.add(actualPin);
@@ -181,24 +219,9 @@ function compareWiring(caseData, playerWiring, playerPolarity) {
         `${COMPONENT_LABELS[key]} saat ini di pin ${actualPin} (harusnya pin ${expectedPin})`
       );
     }
-  }
 
-  for (const [key, color] of [
-    ["led_red", "red"],
-    ["led_green", "green"]
-  ]) {
-    if (fixedWiring[key] === null) continue;
-
-    total += 1;
-    const actualPol = playerPolarity[color];
-    const expectedPol = fixedPolarity[color];
-    if (actualPol === expectedPol) {
-      correct += 1;
-    } else {
-      wrongPinSet.add(playerWiring[key]);
-      diffs.push(
-        `Polaritas ${COMPONENT_LABELS[key]} masih terbalik (reversed, harusnya normal)`
-      );
+    if (!pinOk || !polarityOk) {
+      wrongComponents.push(key);
     }
   }
 
@@ -206,8 +229,92 @@ function compareWiring(caseData, playerWiring, playerPolarity) {
     isCorrect: correct === total,
     progress: { correct, total },
     wrongPins: Array.from(wrongPinSet),
+    wrongComponents,
     diffs
   };
+}
+
+/**
+ * Finds 1-based line numbers in Arduino code mentioning the fixed pins of wrongComponents.
+ * @param {string} code
+ * @param {Record<string, string | null>} fixedWiring
+ * @param {string[]} wrongComponents
+ * @returns {number[]}
+ */
+function findHintCodeLines(code, fixedWiring, wrongComponents) {
+  const lines = String(code ?? "").split(/\r?\n/);
+  const matchedLines = new Set();
+
+  for (const comp of wrongComponents) {
+    const pin = fixedWiring[comp];
+    if (!pin) continue;
+    const regex = new RegExp(`\\b${pin}\\b`);
+    lines.forEach((lineText, idx) => {
+      if (regex.test(lineText)) {
+        matchedLines.add(idx + 1);
+      }
+    });
+  }
+
+  return Array.from(matchedLines).sort((a, b) => a - b);
+}
+
+/**
+ * Selects relevant component and concept learning cards for POST /api/hint level 2.
+ * @param {object} caseData
+ * @param {string[]} wrongComponents
+ * @param {Record<string, string | null>} currentWiring
+ * @param {{ red: string, green: string }} currentPolarity
+ * @returns {string[]}
+ */
+function selectHintCards(caseData, wrongComponents, currentWiring, currentPolarity) {
+  const cardSet = new Set();
+  const faults = Array.isArray(caseData.faults) ? caseData.faults : [];
+
+  for (const comp of wrongComponents) {
+    if (comp === "led_red" || comp === "led_green") {
+      cardSet.add("LED");
+      const color = comp === "led_red" ? "red" : "green";
+      if (
+        currentPolarity[color] === "reversed" ||
+        faults.some((f) => f.type === "LED_REVERSED" && f.component === comp)
+      ) {
+        cardSet.add("POLARITY");
+      }
+    } else if (comp === "buzzer") {
+      cardSet.add("BUZZER");
+    } else if (comp === "servo") {
+      cardSet.add("SERVO");
+      if (
+        !PWM_PINS.has(currentWiring.servo) ||
+        faults.some((f) => f.type === "NOT_PWM" && f.component === "servo")
+      ) {
+        cardSet.add("PWM");
+      }
+    } else if (comp === "fan") {
+      cardSet.add("FAN");
+      if (
+        !PWM_PINS.has(currentWiring.fan) ||
+        faults.some((f) => f.type === "NOT_PWM" && f.component === "fan")
+      ) {
+        cardSet.add("PWM");
+      }
+    } else if (comp === "sensor") {
+      const sensorType = caseData.board_fixed.sensor?.type;
+      if (sensorType) {
+        cardSet.add(sensorType);
+      }
+      if (
+        ANALOG_SENSOR_TYPES.has(sensorType) &&
+        (/^\d+$/.test(currentWiring.sensor ?? "") ||
+          faults.some((f) => f.type === "ANALOG_ON_DIGITAL"))
+      ) {
+        cardSet.add("ANALOG");
+      }
+    }
+  }
+
+  return Array.from(cardSet);
 }
 
 const app = express();
@@ -315,6 +422,11 @@ app.post("/api/case", async (req, res) => {
   setLastResult("fault");
   logRequest("POST", "/api/case", source, startMs);
 
+  const initialBoard =
+    caseData.kind === "wiring"
+      ? { ...caseData.board_fault, fault_pins: [] }
+      : caseData.board_fault;
+
   return res.json({
     id,
     kind: caseData.kind,
@@ -322,7 +434,7 @@ app.post("/api/case", async (req, res) => {
     story: caseData.story,
     difficulty: caseData.difficulty,
     code: caseData.code,
-    board: caseData.board_fault,
+    board: initialBoard,
     source
   });
 });
@@ -357,7 +469,7 @@ app.post("/api/evaluate", async (req, res) => {
       .json({ error: "Kasus sudah kedaluwarsa, ambil kasus baru." });
   }
 
-  // Wiring mode evaluation (PRD 12.5)
+  // Wiring mode evaluation (PRD 12.5 & 13.4)
   if (caseData.kind === "wiring") {
     const validated = validateWiringSubmission(body, caseData);
     if (validated.error) {
@@ -399,10 +511,14 @@ app.post("/api/evaluate", async (req, res) => {
 
     if (isCorrect) {
       setLastResult("fixed");
+      const baseScore = SCORE_BY_DIFFICULTY[caseData.difficulty] ?? 100;
+      const scoreDelta = caseData.usedLevel3Hint
+        ? Math.round(baseScore * 0.5)
+        : baseScore;
       logRequest("POST", "/api/evaluate", source, startMs);
       return res.json({
         is_correct: true,
-        score_delta: SCORE_BY_DIFFICULTY[caseData.difficulty] ?? 100,
+        score_delta: scoreDelta,
         feedback,
         hint: null,
         explanation: caseData.explanation,
@@ -504,6 +620,127 @@ app.post("/api/evaluate", async (req, res) => {
     explanation: null,
     board: caseData.board_fault,
     source
+  });
+});
+
+app.post("/api/hint", async (req, res) => {
+  const startMs = performance.now();
+  const body = req.body ?? {};
+  const { case_id: caseId, level } = body;
+
+  if (typeof caseId !== "string" || !caseId.trim()) {
+    logRequest("POST", "/api/hint", "validation", startMs);
+    return res.status(400).json({ error: "case_id wajib diisi." });
+  }
+
+  if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 3) {
+    logRequest("POST", "/api/hint", "validation", startMs);
+    return res.status(400).json({ error: "Level bantuan harus 1, 2, atau 3." });
+  }
+
+  const caseData = getCase(caseId.trim());
+  if (!caseData) {
+    logRequest("POST", "/api/hint", "not_found", startMs);
+    return res
+      .status(404)
+      .json({ error: "Kasus sudah kedaluwarsa, ambil kasus baru." });
+  }
+
+  if (caseData.kind !== "wiring") {
+    logRequest("POST", "/api/hint", "validation", startMs);
+    return res.status(400).json({ error: "Bantuan hanya untuk kasus rangkaian." });
+  }
+
+  let currentWiring = caseData.board_fault.wiring;
+  let currentPolarity = caseData.board_fault.led_polarity;
+
+  if (body.wiring !== undefined) {
+    const validated = validateWiringSubmission(body, caseData);
+    if (validated.error) {
+      logRequest("POST", "/api/hint", "validation", startMs);
+      return res.status(400).json({ error: validated.error });
+    }
+    currentWiring = validated.wiring;
+    currentPolarity = validated.led_polarity;
+  } else if (body.led_polarity !== undefined) {
+    const polResult = validateLedPolarity(body.led_polarity);
+    if (polResult.error) {
+      logRequest("POST", "/api/hint", "validation", startMs);
+      return res.status(400).json({ error: polResult.error });
+    }
+    currentPolarity = polResult.led_polarity;
+  }
+
+  const { wrongComponents } = compareWiring(caseData, currentWiring, currentPolarity);
+  caseData.highestHintLevel = Math.max(caseData.highestHintLevel ?? 0, level);
+
+  if (level === 1) {
+    const lines = findHintCodeLines(
+      caseData.code,
+      caseData.board_fixed.wiring,
+      wrongComponents
+    );
+    logRequest("POST", "/api/hint", "server", startMs);
+    return res.json({
+      level: 1,
+      components: wrongComponents,
+      lines
+    });
+  }
+
+  if (level === 2) {
+    const cards = selectHintCards(
+      caseData,
+      wrongComponents,
+      currentWiring,
+      currentPolarity
+    );
+    let note = null;
+    let source = "server";
+
+    if (wrongComponents.length > 0 && isGeminiConfigured()) {
+      try {
+        note = await generateHintNote({ caseData, wrongComponents, cards });
+        source = "gemini";
+      } catch (err) {
+        console.warn(
+          `[POST /api/hint] Gemini note gagal (${err?.message || "unknown error"}), memakai null.`
+        );
+      }
+    }
+
+    logRequest("POST", "/api/hint", source, startMs);
+    return res.json({
+      level: 2,
+      components: wrongComponents,
+      cards,
+      note
+    });
+  }
+
+  // Level 3: ghost hint for ONE wrong component, halves case score on win.
+  caseData.usedLevel3Hint = true;
+  let ghost = null;
+  const targetComp = wrongComponents[0];
+  if (targetComp) {
+    if (currentWiring[targetComp] !== caseData.board_fixed.wiring[targetComp]) {
+      ghost = {
+        component: targetComp,
+        pin: caseData.board_fixed.wiring[targetComp]
+      };
+    } else {
+      ghost = {
+        component: targetComp,
+        polarity: "normal"
+      };
+    }
+  }
+
+  logRequest("POST", "/api/hint", "server", startMs);
+  return res.json({
+    level: 3,
+    ghost,
+    penalty: 0.5
   });
 });
 
