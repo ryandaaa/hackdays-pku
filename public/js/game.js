@@ -1,4 +1,4 @@
-// Game state + screen flow for Fix the Circuit! (PRD 2, 6).
+// Game state + screen flow for cirlearn (PRD 2, 6).
 
 import { getHealth, getCase, evaluate, reveal, hint, IS_MOCK } from './api.js';
 

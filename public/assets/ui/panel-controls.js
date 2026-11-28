@@ -1,4 +1,4 @@
-// Non-breaking UI enhancer for Fix the Circuit! (Owner: F)
+// Non-breaking UI enhancer for cirlearn (Owner: F)
 // Adds PatternWaves (silk) shader backdrop, per-panel collapse toggles, Mode Bersih,
 // and missing sound cues without modifying C's game.js or B's board.js.
 

@@ -53,7 +53,7 @@ export function buildGenerateCasePrompt(difficulty, previousTitles = []) {
           .join("\n")}\n`
       : "";
 
-  return `You are creating a troubleshooting puzzle for "Fix the Circuit!", an educational Arduino debugging game for beginners.
+  return `You are creating a troubleshooting puzzle for "cirlearn", an educational Arduino debugging game for beginners.
 
 ${DIFFICULTY_RULES[difficulty]}
 ${avoidBlock}
@@ -92,7 +92,7 @@ Pedagogy Rules:
 export function buildEvaluateAnswerPrompt(caseData, answer) {
   const safeAnswer = String(answer).replace(/<\/?player_answer>/gi, "");
 
-  return `You are the judge in "Fix the Circuit!", evaluating whether a beginner's free-text troubleshooting answer fixes the Arduino bug.
+  return `You are the judge in "cirlearn", evaluating whether a beginner's free-text troubleshooting answer fixes the Arduino bug.
 
 Case Context:
 - Title: ${caseData.title}
@@ -132,7 +132,7 @@ export function buildGenerateWiringCasePrompt(difficulty, previousTitles = []) {
           .join("\n")}\n`
       : "";
 
-  return `You are creating a 3D hardware-wiring troubleshooting puzzle for "Fix the Circuit!" (v3.0).
+  return `You are creating a 3D hardware-wiring troubleshooting puzzle for "cirlearn" (v3.0).
 In this mode, the Arduino C++ code is 100% CORRECT and acts as the specification. The customer/technician miswired the physical circuit on the workbench!
 
 ${WIRING_DIFFICULTY_RULES[difficulty]}
@@ -205,7 +205,7 @@ export function buildWiringFeedbackPrompt({
       ? "The player is NOT done yet (attempt 1-2). Write 1-2 casual, encouraging Indonesian sentences based on the remaining differences. STRICT RULE: DO NOT mention any correct target pin numbers (like pin 13 or A0)!"
       : "The player is on attempt 3 or more and still has mistakes. Write 1-2 helpful, casual Indonesian sentences guiding them — you MAY mention the specific correct pin number or polarity now.";
 
-  return `You are a friendly electronics mentor in "Fix the Circuit!".
+  return `You are a friendly electronics mentor in "cirlearn".
 
 Case: ${caseData.title}
 Progress: ${progress.correct} of ${progress.total} checks correct.
@@ -222,7 +222,7 @@ Return JSON with a single string field "feedback".`;
  * @returns {string}
  */
 export function buildHintNotePrompt({ caseData, wrongComponents, cards }) {
-  return `You are a friendly electronics tutor in "Fix the Circuit!".
+  return `You are a friendly electronics tutor in "cirlearn".
 Case: "${caseData.title}"
 Story: "${caseData.story}"
 Components still miswired: ${wrongComponents.join(", ")}

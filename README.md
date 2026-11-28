@@ -1,6 +1,6 @@
-# Fix the Circuit!
+# cirlearn
 
-Fix the Circuit! is an interactive, hardware-free Arduino troubleshooting game where players diagnose and repair broken virtual circuits directly on a 3D workbench. Every round presents a fresh Arduino scenario, C++ sketch, and live 3D board powered by Google Gemini and Three.js.
+cirlearn is an interactive, hardware-free Arduino troubleshooting game where players diagnose and repair broken virtual circuits directly on a 3D workbench. Every round presents a fresh Arduino scenario, C++ sketch, and live 3D board powered by Google Gemini and Three.js.
 
 ## How to Run
 

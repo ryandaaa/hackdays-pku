@@ -1,4 +1,4 @@
-// Procedural 3D models for Fix the Circuit! (PRD section 7.1).
+// Procedural 3D models for cirlearn (PRD section 7.1).
 // Units: 1 = 1 cm, Y up, every group's origin is at its bottom center.
 // Every call builds fresh geometries and materials so callers can tint one instance safely.
 import * as THREE from "three";

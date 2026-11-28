@@ -1,4 +1,4 @@
-// API client for the Fix the Circuit! backend (PRD 5.2).
+// API client for the cirlearn backend (PRD 5.2).
 // With ?mock=1 in the URL every call is served by mock.js with a fake delay.
 
 import * as mock from './mock.js';

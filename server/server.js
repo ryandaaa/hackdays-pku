@@ -778,6 +778,6 @@ app.use("/api", (_req, res) => {
 
 app.listen(PORT, () => {
   console.log(
-    `Fix the Circuit! server listening on http://localhost:${PORT} (mode=${getGameMode()}, model=${getGeminiModel()}, gemini=${isGeminiConfigured()})`
+    `cirlearn server listening on http://localhost:${PORT} (mode=${getGameMode()}, model=${getGeminiModel()}, gemini=${isGeminiConfigured()})`
   );
 });

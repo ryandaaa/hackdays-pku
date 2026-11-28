@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Fix the Circuit! — Virtual Arduino troubleshooting game powered by the Google Gemini API.",
+  "description": "cirlearn — Virtual Arduino troubleshooting game powered by the Google Gemini API.",
   "scripts": {
     "start": "node server/server.js"
   },
