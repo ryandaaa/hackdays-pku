@@ -206,7 +206,7 @@ h1.logo-wrap { margin: 0; }
   background: var(--serial-bg, #0d1114);
   border: 1px solid var(--panel-edge, #2c3a46);
 }
-.fuse { width: 18px; height: 40px; display: inline-block; text-align: center; line-height: 40px; }
+.fuse { width: 28px; height: 28px; display: inline-block; text-align: center; line-height: 28px; }
 .fuse.img-fallback { color: var(--fixed, #5dfc8a); }
 .fuse--blown.img-fallback { color: var(--fault, #ff5a47); }
 .fuse--blown { opacity: 0.85; }
@@ -462,3 +462,67 @@ h1.logo-wrap { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition: none !important; }
 }
+
+/* ---------- Wiring mode (PRD 12) ----------
+ * Reasons (R-31):
+ * - Progress reuses the HUD LCD readout so "2/3" reads as a measurement, not a badge.
+ * - Each backup row highlights the code line that declares that component's pin:
+ *   in this mode the code is the spec, so the panel teaches where to look.
+ * - Rows with a pin still wrong carry the same --fault red as the board frame.
+ */
+.wiring-help { margin: 0 0 12px; }
+.wiring-progress { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+
+.wiring-details {
+  border: 1px solid var(--panel-edge, #2c3a46);
+  border-radius: 8px;
+  padding: 0 12px;
+  margin-bottom: 4px;
+}
+.wiring-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+.wiring-tip { margin: 0 0 8px; font-size: 0.85rem; }
+.wiring-fields { display: grid; gap: 8px; padding-bottom: 12px; }
+
+.wiring-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border-left: 3px solid transparent;
+  background: var(--serial-bg, #0d1114);
+}
+.wiring-field label { font-weight: 700; cursor: pointer; }
+.wiring-field select {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-edge, #2c3a46);
+  background: var(--panel, #1c252d);
+  color: var(--ink, #e8eef2);
+  font-family: var(--font-mono, monospace);
+  cursor: pointer;
+}
+.wiring-field select:disabled { cursor: not-allowed; opacity: 0.6; }
+.wiring-field .polarity { min-width: 96px; }
+.wiring-field .polarity[aria-pressed="true"] { border-color: var(--fault, #ff5a47); color: var(--fault, #ff5a47); }
+.wiring-field--fault { border-left-color: var(--fault, #ff5a47); }
+.wiring-field--fault label::after { content: " · masih salah"; color: var(--fault, #ff5a47); font-weight: 400; }
+
+@media (max-width: 420px) {
+  .wiring-field { grid-template-columns: 1fr 1fr; }
+  .wiring-field label { grid-column: 1 / -1; }
+}
+
+.code-line--pin { background: color-mix(in srgb, var(--accent, #f0c02e) 22%, transparent); }
+.code-line--pin .ln { color: var(--accent, #f0c02e); }
+
+.wiring .answer-buttons .btn { white-space: nowrap; }
+.wiring .answer-buttons { flex-wrap: wrap; }

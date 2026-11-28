@@ -22,6 +22,11 @@ const game = {
   muted: false,
   board: null,
   lastAction: null, // retry callback after a non-404 error
+  // Wiring mode (PRD 12)
+  base: null, // circuit from the last board.setState
+  edit: null, // player's current circuit { wiring, led_polarity }
+  dirty: false,
+  faultPins: [],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -171,8 +176,8 @@ function renderLives(lostIndex = -1) {
     const img = document.createElement('img');
     img.src = ok ? 'assets/icons/fuse-ok.svg' : 'assets/icons/fuse-blown.svg';
     img.alt = ok ? 'Sekring utuh' : 'Sekring putus';
-    img.width = 18;
-    img.height = 40;
+    img.width = 28;
+    img.height = 28;
     img.className = 'fuse' + (ok ? '' : ' fuse--blown') + (i === lostIndex ? ' fuse--pop' : '');
     img.dataset.fallback = ok ? '▮' : '╳';
     wrap.appendChild(img);
@@ -208,6 +213,221 @@ function setBusy(busy) {
   $('answer-input').disabled = locked;
   $('btn-next').disabled = busy;
   $('btn-retry').disabled = busy;
+  syncWiringLock();
+}
+
+// ---------- Wiring mode (PRD 12) ----------
+
+const PINS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'];
+const COMP_ORDER = ['led_red', 'led_green', 'buzzer', 'sensor'];
+// Identifier patterns used to find a component's pin declaration in the case code.
+const COMP_NAMES = {
+  led_red: /(RED|MERAH)/i,
+  led_green: /(GREEN|HIJAU)/i,
+  buzzer: /(BUZ|BEL|ALARM|SPEAKER)/i,
+  sensor: /(LDR|POT|TEMP|SUHU|SENSOR|BTN|BUTTON|TOMBOL|PIR|CAHAYA|PINTU)/i,
+};
+const DECL_RE = /^\s*(?:const\s+)?(?:int|byte|#define)\s+([A-Za-z_]\w*)\s*=?\s*(A[0-5]|\d{1,2})\s*;?/;
+
+const isWiring = () => game.currentCase?.kind === 'wiring';
+const cloneEdit = (e) => ({ wiring: { ...e.wiring }, led_polarity: { ...e.led_polarity } });
+const sameEdit = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Calls a board method only if this board.js version has it (PR B may not be merged yet).
+function boardCall(name, ...args) {
+  const fn = game.board && game.board[name];
+  return typeof fn === 'function' ? fn.apply(game.board, args) : undefined;
+}
+
+function editFromBoard(b) {
+  return {
+    wiring: { ...b.wiring },
+    led_polarity: { red: 'normal', green: 'normal', ...(b.led_polarity || {}) },
+  };
+}
+
+function compLabel(k) {
+  if (k === 'led_red') return 'LED merah';
+  if (k === 'led_green') return 'LED hijau';
+  if (k === 'buzzer') return 'Buzzer';
+  const s = game.currentCase?.board?.sensor;
+  return s ? `Sensor ${s.label || s.type}` : 'Sensor';
+}
+
+function usedComps() {
+  return COMP_ORDER.filter((k) => game.base && game.base.wiring[k] !== null && game.base.wiring[k] !== undefined);
+}
+
+function syncWiringLock() {
+  if (!$('wiring-panel')) return;
+  const locked = game.busy || game.solved || !game.currentCase || !isWiring();
+  $('btn-test').disabled = locked || !game.dirty;
+  $('btn-reset').disabled = locked || !game.dirty;
+  $('btn-giveup-wiring').disabled = locked;
+  $('wiring-fields').querySelectorAll('select, button').forEach((el) => (el.disabled = locked));
+  $('wiring-note').textContent = locked ? '' : game.dirty ? 'Siap dites' : 'Ubah rangkaian dulu';
+  boardCall('setEditable', !locked);
+}
+
+function showKind() {
+  const wiring = isWiring();
+  $('answer-form').hidden = wiring;
+  $('wiring-panel').hidden = !wiring;
+}
+
+function startWiring(c) {
+  game.base = editFromBoard(c.board);
+  game.edit = cloneEdit(game.base);
+  game.dirty = false;
+  game.faultPins = [];
+  $('wiring-progress').textContent = '-';
+  buildFields();
+}
+
+function buildFields() {
+  const wrap = $('wiring-fields');
+  wrap.innerHTML = '';
+  for (const k of usedComps()) {
+    const row = document.createElement('div');
+    row.className = 'wiring-field';
+    row.dataset.comp = k;
+
+    const label = document.createElement('label');
+    label.htmlFor = `pin-${k}`;
+    label.textContent = compLabel(k);
+
+    const select = document.createElement('select');
+    select.id = `pin-${k}`;
+    for (const p of PINS) select.add(new Option(`pin ${p}`, p));
+    select.addEventListener('change', () => {
+      game.edit.wiring[k] = select.value;
+      applyFieldEdit();
+    });
+
+    row.append(label, select);
+
+    const color = k === 'led_red' ? 'red' : k === 'led_green' ? 'green' : null;
+    if (color) {
+      const pol = document.createElement('button');
+      pol.type = 'button';
+      pol.className = 'btn btn--ghost polarity';
+      pol.dataset.color = color;
+      pol.addEventListener('click', () => {
+        game.edit.led_polarity[color] = game.edit.led_polarity[color] === 'reversed' ? 'normal' : 'reversed';
+        applyFieldEdit();
+      });
+      row.append(pol);
+    }
+
+    row.addEventListener('mouseenter', () => highlightCodeFor(k));
+    row.addEventListener('focusin', () => highlightCodeFor(k));
+    row.addEventListener('mouseleave', () => highlightCodeFor(null));
+    row.addEventListener('focusout', () => highlightCodeFor(null));
+    wrap.append(row);
+  }
+  updateFields();
+}
+
+function updateFields() {
+  const taken = (k) => usedComps().filter((o) => o !== k).map((o) => game.edit.wiring[o]);
+  for (const row of $('wiring-fields').children) {
+    const k = row.dataset.comp;
+    const select = row.querySelector('select');
+    const others = taken(k);
+    select.value = game.edit.wiring[k];
+    for (const opt of select.options) opt.disabled = others.includes(opt.value);
+    const pol = row.querySelector('.polarity');
+    if (pol) {
+      const reversed = game.edit.led_polarity[pol.dataset.color] === 'reversed';
+      pol.textContent = reversed ? 'Terbalik' : 'Normal';
+      pol.setAttribute('aria-pressed', String(reversed));
+      pol.setAttribute('aria-label', `Polaritas ${compLabel(k)}: ${reversed ? 'terbalik' : 'normal'}`);
+    }
+    row.classList.toggle('wiring-field--fault', game.faultPins.includes(game.edit.wiring[k]));
+  }
+  syncWiringLock();
+}
+
+// Panel → board. setEdit does not fire onChange, so the panel stays the source here.
+function applyFieldEdit() {
+  game.dirty = !sameEdit(game.edit, game.base);
+  boardCall('setEdit', cloneEdit(game.edit));
+  updateFields();
+}
+
+// Board → panel.
+function onBoardChange(e) {
+  if (!isWiring() || !e) return;
+  game.edit = editFromBoard(e);
+  game.dirty = typeof e.dirty === 'boolean' ? e.dirty : !sameEdit(game.edit, game.base);
+  updateFields();
+}
+
+// After setState (correct answer or reveal) the panel must show the same circuit as the board.
+function syncPanelToBoard(b) {
+  if (!isWiring() || !b || !b.wiring) return;
+  game.base = editFromBoard(b);
+  game.edit = cloneEdit(game.base);
+  game.dirty = false;
+  game.faultPins = b.fault_pins || [];
+  updateFields();
+}
+
+function resetWiring() {
+  if (!isWiring() || game.busy || game.solved) return;
+  play('click');
+  boardCall('resetEdit');
+  game.edit = cloneEdit(game.base);
+  game.dirty = false;
+  updateFields();
+}
+
+function highlightCodeFor(k) {
+  const lines = [...document.querySelectorAll('#case-code .code-line')];
+  lines.forEach((l) => l.classList.remove('code-line--pin'));
+  if (!k || !game.currentCase) return;
+  const src = String(game.currentCase.code || '').split('\n');
+  const decls = src.map((t, i) => [i, t.match(DECL_RE)]).filter(([, m]) => m);
+  let hits = decls.filter(([, m]) => COMP_NAMES[k].test(m[1]));
+  // A lone LED is often just called LED or LAMPU.
+  if (!hits.length && k.startsWith('led_')) hits = decls.filter(([, m]) => /^(LED|LAMPU)\w*$/i.test(m[1]));
+  if (!hits.length) hits = decls;
+  hits.forEach(([i]) => lines[i] && lines[i].classList.add('code-line--pin'));
+}
+
+async function testCircuit() {
+  if (game.busy || game.solved || !isWiring() || !game.dirty) return;
+  play('click');
+  const current = boardCall('getEdit') || game.edit;
+  const edit = editFromBoard(current);
+  setBusy(true);
+  $('wiring-note').textContent = 'Mengetes alat…';
+  try {
+    const res = await evaluate({
+      caseId: game.currentCase.id,
+      attempt: game.attempt,
+      wiring: edit.wiring,
+      ledPolarity: edit.led_polarity,
+    });
+    if (res.progress) $('wiring-progress').textContent = `${res.progress.correct}/${res.progress.total}`;
+    if (res.is_correct) {
+      onCorrect(res);
+      return;
+    }
+    const progressText = res.progress ? `${res.progress.correct} dari ${res.progress.total} sambungan benar.` : '';
+    onWrong({ ...res, feedback: [res.feedback, progressText].filter(Boolean).join(' ') });
+    // setState(res.board) replaced the circuit with the player's own; continue from it.
+    game.base = res.board ? editFromBoard(res.board) : cloneEdit(edit);
+    game.edit = cloneEdit(game.base);
+    game.dirty = false;
+    game.faultPins = (res.board && res.board.fault_pins) || [];
+    updateFields();
+  } catch (err) {
+    if (handleExpired(err)) return;
+    setBusy(false);
+    game.lastAction = testCircuit;
+    showFeedback({ tone: 'error', main: err.message, retry: true });
+  }
 }
 
 function clearFeedback() {
@@ -258,6 +478,7 @@ async function startGame() {
   if (!game.board) {
     game.board = await mountBoard();
     game.board.setMuted(game.muted);
+    boardCall('onChange', onBoardChange);
   }
   loadCase();
 }
@@ -295,10 +516,13 @@ async function loadCase() {
     renderCode(c.code);
     game.board.setLoading(false);
     game.board.setState(c.board);
+    showKind();
+    if (isWiring()) startWiring(c);
     setBoardTone('fault');
     play('newcase');
     setBusy(false);
-    $('answer-input').focus();
+    if (isWiring()) $('wiring-details').querySelector('summary').focus();
+    else $('answer-input').focus();
   } catch (err) {
     game.board.setLoading(false);
     $('case-title').textContent = 'Pelanggan tertahan di jalan';
@@ -348,6 +572,7 @@ function onCorrect(res) {
   renderHud();
   if (points > 0) floatScore(points);
   game.board.setState(res.board);
+  syncPanelToBoard(res.board);
   game.board.celebrate();
   setBoardTone('fixed');
   play('correct');
@@ -374,6 +599,7 @@ function onWrong(res) {
   }
   setBusy(false);
   showFeedback({ tone: 'fault', main: res.feedback, hint: res.hint });
+  if (isWiring()) return;
   $('answer-input').value = '';
   updateCharCount();
   $('answer-input').focus();
@@ -389,6 +615,7 @@ async function giveUp() {
     game.solved = true;
     renderHud();
     game.board.setState(res.board);
+    syncPanelToBoard(res.board);
     setBoardTone('fixed');
     setBusy(false);
     showFeedback({
@@ -456,6 +683,9 @@ function init() {
   });
   $('btn-next').addEventListener('click', nextCase);
   $('btn-giveup').addEventListener('click', giveUp);
+  $('btn-giveup-wiring').addEventListener('click', giveUp);
+  $('btn-test').addEventListener('click', testCircuit);
+  $('btn-reset').addEventListener('click', resetWiring);
   $('btn-mute').addEventListener('click', toggleMute);
   $('btn-retry').addEventListener('click', () => {
     if (game.busy) return;

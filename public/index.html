@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/board.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/overrides.css">
   <script type="importmap">
   { "imports": {
     "three": "/vendor/three/three.module.js",
@@ -20,7 +21,7 @@
   <!-- Start screen -->
   <section id="screen-start" class="screen screen--center">
     <div class="card start-card">
-      <h1 class="logo-wrap"><img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" width="320" height="96" data-fallback="Fix the Circuit!"></h1>
+      <h1 class="logo-wrap"><img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" width="320" height="80" data-fallback="Fix the Circuit!"></h1>
       <p class="lead">Jadi teknisi: baca cerita pelanggan, cari bug di kode Arduino, lalu ketik solusinya.</p>
       <div id="server-banner" class="banner" hidden>
         Server belum jalan. Coba mode latihan: <a href="?mock=1">buka dengan ?mock=1</a>
@@ -88,6 +89,26 @@
             </div>
           </div>
         </form>
+        <div id="wiring-panel" class="wiring" hidden>
+          <p class="wiring-help">Kodenya benar. Rangkaiannya salah rakit. Klik ujung kabel lalu klik pin tujuan; klik LED untuk memutarnya.</p>
+          <p class="wiring-progress">
+            <span class="hud__label">Sambungan benar</span>
+            <span id="wiring-progress" class="hud__value">-</span>
+          </p>
+          <details id="wiring-details" class="wiring-details">
+            <summary>Panel sambungan</summary>
+            <p class="dim wiring-tip">Arahkan ke satu baris untuk menyorot pin komponen itu di kode.</p>
+            <div id="wiring-fields" class="wiring-fields"></div>
+          </details>
+          <div class="answer-row">
+            <span id="wiring-note" class="dim" aria-live="polite">Ubah rangkaian dulu</span>
+            <div class="answer-buttons">
+              <button type="button" id="btn-reset" class="btn btn--ghost">Reset</button>
+              <button type="button" id="btn-giveup-wiring" class="btn btn--ghost">Nyerah</button>
+              <button type="button" id="btn-test" class="btn btn--primary">Tes Alat</button>
+            </div>
+          </div>
+        </div>
         <div id="feedback" class="feedback" aria-live="polite" hidden>
           <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>
           <p id="fb-hint" class="fb-hint" hidden></p>
