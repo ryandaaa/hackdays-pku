@@ -78,7 +78,7 @@ const palette = getPalette();
 scene.background = palette.bg.clone();
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 400);
-camera.position.set(0, 34, 40);
+camera.position.set(-2, 22, 26);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0, 2);
 controls.enableDamping = true;
@@ -109,10 +109,10 @@ function place(label, obj, x, z) {
 
 const board = place("createDevBoard()", M.createDevBoard(), -14, -6);
 place("createBreadboard()", M.createBreadboard(), -2, -6);
-const ledR = place('createLed("red")', M.createLed("red"), 6, -8);
-const ledG = place('createLed("green")', M.createLed("green"), 9, -8);
-place("createBuzzer()", M.createBuzzer(), 12.5, -8);
-let sensor = place("createSensor()", M.createSensor("LDR"), 8, -2);
+const ledR = place("LED red", M.createLed("red"), 6, -9);
+const ledG = place("LED green", M.createLed("green"), 9.5, -6);
+place("createBuzzer()", M.createBuzzer(), 13, -9);
+let sensor = place("createSensor()", M.createSensor("LDR"), 9, -2);
 place("createMultimeter()", M.createMultimeter(), 20, 2);
 
 const sensorRow = ["LDR", "POT", "ULTRASONIC", "TEMP", "BUTTON", "PIR"];
