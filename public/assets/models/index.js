@@ -319,14 +319,32 @@ export function createLed(color = "red") {
   const g = new THREE.Group();
   g.name = `led_${isRed ? "red" : "green"}`;
 
-  legs(g, 2, { spacing: PITCH, length: 0.35 });
+  // Polarity cues like a real LED: the anode (+x side) leg is longer and bent,
+  // and the rim has a flat on the cathode (-x) side. Rotating the group 180° about Y
+  // (what board.js does for "reversed") visibly moves both cues to the other side.
+  const legMat = std(PART.steel, { roughness: 0.35, metalness: 0.9 });
+  g.add(cylAt(0.025, 0.025, 0.35, legMat, { x: -PITCH / 2, seg: 6, name: "leg_cathode" }));
+  const anode = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(PITCH / 2, 0.36, 0),
+    new THREE.Vector3(PITCH / 2, 0.22, 0),
+    new THREE.Vector3(PITCH / 2 + 0.12, 0.14, 0),
+    new THREE.Vector3(PITCH / 2 + 0.12, 0, 0),
+  ]);
+  g.add(mesh(new THREE.TubeGeometry(anode, 8, 0.025, 6), legMat, "leg_anode"));
 
-  // Body profile: flange, straight barrel, dome, as one lathe so "lens" is a single mesh.
   const r = 0.25;
+  // Rim with a flat: a partial cylinder plus a thin wall closing the cut on the cathode side.
+  const rimMat = std(dim, { roughness: 0.3, transparent: true, opacity: 0.92 });
+  const flatAngle = 0.9;
+  const rim = mesh(new THREE.CylinderGeometry(r + 0.04, r + 0.04, 0.1, 24, 1, false, -Math.PI / 2 + flatAngle / 2, Math.PI * 2 - flatAngle), rimMat, "rim");
+  rim.position.y = 0.35 + 0.05;
+  g.add(rim);
+  const flatX = -(r + 0.04) * Math.cos(flatAngle / 2);
+  g.add(boxAt(0.02, 0.1, 2 * (r + 0.04) * Math.sin(flatAngle / 2), rimMat, { x: flatX, y: 0.35, z: 0 }));
+
+  // Lens: straight barrel + dome as one lathe so "lens" is a single mesh.
   const pts = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(r + 0.04, 0),
-    new THREE.Vector2(r + 0.04, 0.1),
+    new THREE.Vector2(0, 0.1),
     new THREE.Vector2(r, 0.1),
     new THREE.Vector2(r, 0.55),
   ];
