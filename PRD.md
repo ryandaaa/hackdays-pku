@@ -289,10 +289,15 @@ CSS variables di `public/css/tokens.css` (B dan C hanya memakai warna lewat vari
 | `assets/models/index.js`, `assets/models/palette.js` | B | model 3D (7.1) |
 | `assets/preview.html` | D | halaman pratinjau semua model, ikon, warna, suara |
 | `assets/logo.svg` | C | wordmark "Fix the Circuit!" |
-| `assets/icons/fuse-ok.svg`, `fuse-blown.svg` | C | ikon nyawa (sekring utuh / putus) |
+| `assets/icons/fuse-ok.svg`, `fuse-blown.svg` | C | ikon nyawa (sekring utuh terang / putus merah) |
 | `assets/icons/streak.svg`, `round.svg`, `score.svg` | C | ikon HUD |
 | `assets/sfx/correct.wav`, `wrong.wav`, `click.wav`, `gameover.wav`, `newcase.wav` | C | efek suara pendek, < 50 KB |
 | `assets/favicon.svg` | C | ikon tab |
+
+Ikon sudah punya warna bawaan (terang, sekring putus merah), jadi aman dipakai sebagai `<img>` di latar gelap. Kalau ingin mewarnainya lewat CSS, jangan pakai `<img>` (CSS `color` tidak sampai ke dalam `<img>`); pakai mask:
+```css
+.icon { width: 24px; height: 24px; background: var(--ink); mask: url(/assets/icons/streak.svg) center / contain no-repeat; }
+```
 
 Gambar sampul untuk submission MLH diambil dari screenshot game di akhir, bukan dibuat terpisah.
 
