@@ -206,7 +206,7 @@ h1.logo-wrap { margin: 0; }
   background: var(--serial-bg, #0d1114);
   border: 1px solid var(--panel-edge, #2c3a46);
 }
-.fuse { width: 18px; height: 40px; display: inline-block; text-align: center; line-height: 40px; }
+.fuse { width: 28px; height: 28px; display: inline-block; text-align: center; line-height: 28px; }
 .fuse.img-fallback { color: var(--fixed, #5dfc8a); }
 .fuse--blown.img-fallback { color: var(--fault, #ff5a47); }
 .fuse--blown { opacity: 0.85; }
