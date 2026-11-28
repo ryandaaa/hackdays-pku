@@ -299,9 +299,65 @@ body {
 .screen--center {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
   background-color: #120f17;
   background-image:
     radial-gradient(ellipse 70% 55% at 50% 35%, rgba(255, 255, 255, 0.05), transparent 72%);
+}
+
+.start-credits {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(10, 11, 16, 0.78);
+  border: 1px solid var(--ui-border);
+  font-size: 0.78rem;
+  color: var(--ui-ink-dim);
+}
+
+@media (max-width: 459px) {
+  .start-credits {
+    flex-direction: column;
+    gap: 4px;
+    border-radius: 14px;
+  }
+
+  .start-credits-sep {
+    display: none;
+  }
+}
+
+.start-credits strong {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
+.start-credits-sep {
+  opacity: 0.45;
+}
+
+.start-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--ui-font-mono);
+  font-size: 0.75rem;
+  color: var(--ui-ink);
+  text-decoration: none;
+  transition: opacity 0.15s ease;
+}
+
+.start-repo-link:hover {
+  opacity: 0.8;
+  text-decoration: underline;
 }
 
 body.has-pattern-waves .screen--center {
