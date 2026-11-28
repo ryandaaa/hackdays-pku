@@ -569,7 +569,20 @@
                 <span class="preset-ch">CH 04</span>
                 <span>Bel Pintu (Serial Acak)</span>
               </button>
+              <button type="button" class="preset-btn" data-preset="rakitSalah">
+                <span class="preset-ch">CH 05</span>
+                <span>Salah Rakit (2.0)</span>
+              </button>
             </div>
+          </div>
+
+          <div class="dock-group">
+            <h2 class="dock-label">Mode Rakit 2.0</h2>
+            <div class="action-strip">
+              <button type="button" class="btn" id="btn-editable" aria-pressed="false">Editable: Off</button>
+              <button type="button" class="btn" id="btn-reset-edit">Reset Rakitan</button>
+            </div>
+            <pre id="edit-readout" class="json-box" style="min-height:0;max-height:180px;overflow:auto;margin-top:8px"></pre>
           </div>
 
           <div class="dock-group">
@@ -712,9 +725,23 @@
       },
     };
 
-    const PRESET_KEYS = ["terasFault", "terasFixed", "jemuran", "belPintu"];
+    // PRD 12 sample: code expects LED on 13 and LDR on A0; the LED is on 12, the
+    // green LED is reversed and the LDR sits on digital pin 7.
+    PRESETS.rakitSalah = {
+      status: "fault",
+      wiring: { led_red: "12", led_green: "11", buzzer: null, sensor: "7" },
+      led_polarity: { red: "normal", green: "reversed" },
+      leds: { red: "off", green: "off" },
+      buzzer: "off",
+      sensor: { type: "LDR", label: "Cahaya", value: 0, unit: "" },
+      serial: ["Light: 0", "Light: 0"],
+      fault_pins: [],
+    };
+
+    const PRESET_KEYS = ["terasFault", "terasFixed", "jemuran", "belPintu", "rakitSalah"];
 
     const board = createBoard(document.getElementById("board-root"));
+    window.__board = board; // for automated checks in DevTools
     const jsonInput = document.getElementById("json-input");
     const jsonStatus = document.getElementById("json-status");
     const memoryReadout = document.getElementById("memory-readout");
@@ -749,9 +776,27 @@
       }
     }
 
+    const editReadout = document.getElementById("edit-readout");
+    function showEdit(payload) {
+      const e = payload ?? { ...board.getEdit(), dirty: false };
+      editReadout.textContent = JSON.stringify(e, null, 2);
+    }
+    board.onChange(showEdit);
+
+    let isEditable = false;
+    const btnEditable = document.getElementById("btn-editable");
+    btnEditable.addEventListener("click", () => {
+      isEditable = !isEditable;
+      board.setEditable(isEditable);
+      btnEditable.textContent = `Editable: ${isEditable ? "On" : "Off"}`;
+      btnEditable.setAttribute("aria-pressed", String(isEditable));
+    });
+    document.getElementById("btn-reset-edit").addEventListener("click", () => board.resetEdit());
+
     function applyState(data, message) {
       currentBoardStatus = data?.status === "fixed" ? "fixed" : "fault";
       board.setState(data);
+      showEdit();
       syncStatusBanner();
       jsonStatus.textContent = message;
       jsonStatus.setAttribute("role", "status");
