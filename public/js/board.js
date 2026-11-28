@@ -1161,7 +1161,10 @@ export function createBoard(rootElement) {
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Perf (Intel iGPU ran at ~7 fps): plain PCF, and the shadow map is only redrawn
+  // when objects on the desk move (markShadowsDirty), not on every frame.
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   viewport.insertBefore(renderer.domElement, labelsLayer);
@@ -1274,7 +1277,8 @@ export function createBoard(rootElement) {
     statusLight.position.set(2.55, 0.8, -0.75);
     statusGlow.position.set(2.55, 0.45, -0.75);
   }
-  devBoard.add(statusLight);
+  // statusLight is kept as an object (code below still sets it) but not added to the scene:
+  // each PointLight costs every lit pixel on an iGPU. The additive glow sprite carries the effect.
   devBoard.add(statusGlow);
 
   const slotObjects = {
@@ -1313,7 +1317,7 @@ export function createBoard(rootElement) {
     ledRedLight.position.set(0, 1.0, 0);
     ledRedGlow.position.set(0, 0.72, 0);
   }
-  ledRedModel.add(ledRedLight, ledRedGlow);
+  ledRedModel.add(ledRedGlow);
 
   const ledGreenLight = new THREE.PointLight(tokens["--led-green"], 0, 4.5, 2);
   const ledGreenGlow = createLedGlowSprite(tokens["--led-green"], 1.35);
@@ -1324,7 +1328,7 @@ export function createBoard(rootElement) {
     ledGreenLight.position.set(0, 1.0, 0);
     ledGreenGlow.position.set(0, 0.72, 0);
   }
-  ledGreenModel.add(ledGreenLight, ledGreenGlow);
+  ledGreenModel.add(ledGreenGlow);
 
   const buzzerBody = buzzerModel.getObjectByName("body");
   const buzzerRestPos = buzzerBody ? buzzerBody.position.clone() : new THREE.Vector3();
@@ -1442,6 +1446,7 @@ export function createBoard(rootElement) {
 
   const projVec = new THREE.Vector3();
   function updatePinLabelPositions() {
+    if (actionTarget) positionLedAction();
     const w = viewport.clientWidth;
     const h = viewport.clientHeight;
     if (w <= 0 || h <= 0) return;
@@ -1488,7 +1493,13 @@ export function createBoard(rootElement) {
     buzzer: "off",
     sensor: null,
     fault_pins: [],
+    led_polarity: { red: "normal", green: "normal" },
   };
+
+  // PRD 12: the player's version of the circuit. Wires and pin labels are drawn from
+  // `edit`; `state` keeps what the server sent so resetEdit() can go back to it.
+  let edit = { wiring: {}, led_polarity: { red: "normal", green: "normal" } };
+  const cloneEdit = (e) => ({ wiring: { ...e.wiring }, led_polarity: { ...e.led_polarity } });
 
   let prevWiringSig = "";
   let prevFaultSig = "";
@@ -1523,6 +1534,15 @@ export function createBoard(rootElement) {
 
   let rafId = null;
   let lastFrameMs = performance.now();
+  let lastRenderMs = 0;
+  let shadowsDirty = true;
+  let ambientOnly = false;
+  function markShadowsDirty() {
+    shadowsDirty = true;
+  }
+  // Below this frame gap, frames kept alive only by ambient loops (blink, fault pulse,
+  // loading pulse) are skipped: they look the same at ~30 fps and cost half as much.
+  const AMBIENT_FRAME_MS = 33;
   let controlsSettled = true;
 
   function requestRender() {
@@ -1583,6 +1603,7 @@ export function createBoard(rootElement) {
   }
 
   function ensureSensorModel(sensor) {
+    markShadowsDirty();
     const nextType = sensor && state.wiring.sensor ? sensor.type : null;
     if (nextType === currentSensorType) {
       if (sensorModel) sensorModel.visible = Boolean(nextType);
@@ -1622,11 +1643,17 @@ export function createBoard(rootElement) {
     const faultSet = new Set(state.fault_pins);
     for (const child of wiresGroup.children) {
       if (!child.userData.isWireTube) continue;
-      child.material = faultSet.has(child.userData.pinName) ? wireFaultMaterial : wireMaterial;
+      child.material =
+        child.userData.key === heldKey
+          ? wireHeldMaterial
+          : faultSet.has(child.userData.pinName)
+            ? wireFaultMaterial
+            : wireMaterial;
     }
   }
 
   function rebuildWires() {
+    markShadowsDirty();
     scene.updateMatrixWorld(true);
 
     // Dispose only TubeGeometries; ferrules & materials are shared and never leaked
@@ -1647,7 +1674,7 @@ export function createBoard(rootElement) {
     const faultSet = new Set(state.fault_pins);
 
     SLOT_ORDER.forEach(([key], idx) => {
-      const pinName = state.wiring[key];
+      const pinName = edit.wiring[key];
       const comp = componentMap[key];
       if (!pinName || !comp || !comp.visible) return;
 
@@ -1679,10 +1706,10 @@ export function createBoard(rootElement) {
       const geo = new THREE.TubeGeometry(curve, 24, 0.065, 8, false);
       const wireMesh = new THREE.Mesh(
         geo,
-        faultSet.has(pinName) ? wireFaultMaterial : wireMaterial
+        key === heldKey ? wireHeldMaterial : faultSet.has(pinName) ? wireFaultMaterial : wireMaterial
       );
       wireMesh.castShadow = true;
-      wireMesh.userData = { isWireTube: true, pinName };
+      wireMesh.userData = { isWireTube: true, pinName, key };
       wiresGroup.add(wireMesh);
 
       // Crimped jumper ferrule caps at both ends (shared geometry/material)
@@ -1690,10 +1717,11 @@ export function createBoard(rootElement) {
       capStart.position.copy(start).add(new THREE.Vector3(0, 0.08, 0));
       wiresGroup.add(capStart);
 
-      const capEnd = new THREE.Mesh(ferruleGeo, ferruleMat);
-      capEnd.position.copy(end).add(new THREE.Vector3(0, 0.14, 0));
+      const capEnd = new THREE.Mesh(ferruleGeo, key === heldKey ? wireHeldMaterial : ferruleMat);
+      capEnd.position.copy(end).add(new THREE.Vector3(0, key === heldKey ? 0.45 : 0.14, 0));
       wiresGroup.add(capEnd);
     });
+    rebuildPickTargets();
   }
 
   function rebuildFaultRings(faultPins) {
@@ -1714,6 +1742,341 @@ export function createBoard(rootElement) {
       ring.position.copy(wp).add(new THREE.Vector3(0, 0.06, 0));
       faultRingsGroup.add(ring);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // PRD 12: player edits — re-plug wires (click wire end → click pin) and flip LEDs
+  // -------------------------------------------------------------------------
+
+  const EDITABLE_PINS = [...DIGITAL_PINS, ...ANALOG_PINS];
+  const wireHeldMaterial = new THREE.MeshStandardMaterial({
+    color: tokens["--accent"],
+    emissive: tokens["--accent"],
+    emissiveIntensity: 0.9,
+    roughness: 0.4,
+  });
+  const pinTargetMat = new THREE.MeshBasicMaterial({ color: tokens["--accent"], transparent: true, opacity: 0.85 });
+  const pinTargetHoverMat = new THREE.MeshBasicMaterial({ color: tokens["--fixed"] });
+  const pinTargetGeo = new THREE.TorusGeometry(0.17, 0.04, 6, 18);
+  pinTargetGeo.rotateX(Math.PI / 2);
+  const hitGeo = new THREE.SphereGeometry(0.26, 8, 6);
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  const pickGroup = new THREE.Group(); // invisible hit spheres
+  const pinTargetsGroup = new THREE.Group(); // glowing rings on free pins while a wire is held
+  pinTargetsGroup.visible = false;
+  scene.add(pickGroup, pinTargetsGroup);
+
+  let editable = false;
+  let heldKey = null; // wiring key of the wire being re-plugged
+  let hoverPin = null;
+  const changeListeners = new Set();
+  const ledRotTarget = { red: 0, green: 0 };
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+
+  function editDirty() {
+    for (const [key] of SLOT_ORDER) if ((edit.wiring[key] ?? null) !== (state.wiring[key] ?? null)) return true;
+    return edit.led_polarity.red !== state.led_polarity.red || edit.led_polarity.green !== state.led_polarity.green;
+  }
+
+  function emitChange() {
+    const payload = { ...cloneEdit(edit), dirty: editDirty() };
+    for (const fn of changeListeners) {
+      try {
+        fn(payload);
+      } catch (err) {
+        console.error("[board] onChange listener failed", err);
+      }
+    }
+  }
+
+  function applyLedPolarityTargets() {
+    ledRotTarget.red = edit.led_polarity.red === "reversed" ? Math.PI : 0;
+    ledRotTarget.green = edit.led_polarity.green === "reversed" ? Math.PI : 0;
+    requestRender();
+  }
+
+  function refreshPinLabels() {
+    const usedPins = new Set();
+    for (const [key] of SLOT_ORDER) if (edit.wiring[key]) usedPins.add(edit.wiring[key]);
+    rebuildPinLabels([...usedPins], new Set(state.fault_pins));
+  }
+
+  function usedPinSet(exceptKey = null) {
+    const used = new Set();
+    for (const [key] of SLOT_ORDER) if (key !== exceptKey && edit.wiring[key]) used.add(edit.wiring[key]);
+    return used;
+  }
+
+  // Hit spheres: one per wire end (on the header) and one per editable header pin.
+  function rebuildPickTargets() {
+    pickGroup.clear();
+    pinTargetsGroup.clear();
+    scene.updateMatrixWorld(true);
+    const wp = new THREE.Vector3();
+    for (const [key] of SLOT_ORDER) {
+      const pinName = edit.wiring[key];
+      const pinObj = pinName && devBoard.getObjectByName(`pin_${pinName}`);
+      if (!pinObj) continue;
+      pinObj.getWorldPosition(wp);
+      const hit = new THREE.Mesh(hitGeo, hitMat);
+      hit.position.copy(wp).add(new THREE.Vector3(0, 0.25, 0));
+      hit.scale.setScalar(1.25);
+      hit.userData = { kind: "wireEnd", key };
+      pickGroup.add(hit);
+    }
+    const used = usedPinSet(heldKey);
+    for (const pin of EDITABLE_PINS) {
+      const pinObj = devBoard.getObjectByName(`pin_${pin}`);
+      if (!pinObj) continue;
+      pinObj.getWorldPosition(wp);
+      const hit = new THREE.Mesh(hitGeo, hitMat);
+      hit.position.copy(wp);
+      hit.userData = { kind: "pin", pin };
+      pickGroup.add(hit);
+      if (!used.has(pin)) {
+        const ring = new THREE.Mesh(pinTargetGeo, pin === hoverPin ? pinTargetHoverMat : pinTargetMat);
+        ring.position.copy(wp).add(new THREE.Vector3(0, 0.05, 0));
+        ring.userData = { pin };
+        pinTargetsGroup.add(ring);
+      }
+    }
+    pinTargetsGroup.visible = editable && heldKey !== null;
+    // Raycasts can happen before the next render; give the new targets real world matrices now.
+    pickGroup.updateMatrixWorld(true);
+    pinTargetsGroup.updateMatrixWorld(true);
+  }
+
+  function setHeld(key) {
+    heldKey = key;
+    hoverPin = null;
+    hideLedAction();
+    rebuildWires(); // re-colors the held wire, lifts its plug, rebuilds pin rings
+    requestRender();
+  }
+
+  function cancelHold() {
+    if (heldKey === null) return;
+    setHeld(null);
+  }
+
+  function plugHeldInto(pin) {
+    const key = heldKey;
+    if (!key || usedPinSet(key).has(pin)) return false;
+    const changed = edit.wiring[key] !== pin;
+    edit.wiring[key] = pin;
+    heldKey = null;
+    hoverPin = null;
+    rebuildWires();
+    refreshPinLabels();
+    if (changed) {
+      const wp = new THREE.Vector3();
+      devBoard.getObjectByName(`pin_${pin}`)?.getWorldPosition(wp);
+      spawnSparks([wp.add(new THREE.Vector3(0, 0.3, 0))], tokens["--accent"], 8);
+      emitChange();
+    }
+    requestRender();
+    return true;
+  }
+
+  // --- LED "Putar" button (HTML, positioned over the LED)
+  const actionLayer = document.createElement("div");
+  actionLayer.className = "board-actions";
+  viewport.appendChild(actionLayer);
+  const ledActionBtn = document.createElement("button");
+  ledActionBtn.type = "button";
+  ledActionBtn.className = "board-action-btn";
+  ledActionBtn.textContent = "Putar LED";
+  ledActionBtn.hidden = true;
+  actionLayer.appendChild(ledActionBtn);
+  let actionTarget = null; // "red" | "green"
+
+  function positionLedAction() {
+    if (!actionTarget) return;
+    const model = actionTarget === "red" ? ledRedModel : ledGreenModel;
+    const wp = new THREE.Vector3();
+    model.getWorldPosition(wp);
+    wp.y += 1.6;
+    wp.project(camera);
+    ledActionBtn.style.left = `${((wp.x * 0.5 + 0.5) * viewport.clientWidth).toFixed(1)}px`;
+    ledActionBtn.style.top = `${((-wp.y * 0.5 + 0.5) * viewport.clientHeight).toFixed(1)}px`;
+  }
+
+  function showLedAction(color) {
+    actionTarget = color;
+    ledActionBtn.textContent = color === "red" ? "Putar LED merah" : "Putar LED hijau";
+    ledActionBtn.hidden = false;
+    positionLedAction();
+  }
+
+  function hideLedAction() {
+    actionTarget = null;
+    ledActionBtn.hidden = true;
+  }
+
+  function flipLed(color) {
+    edit.led_polarity[color] = edit.led_polarity[color] === "reversed" ? "normal" : "reversed";
+    applyLedPolarityTargets();
+    emitChange();
+  }
+
+  ledActionBtn.addEventListener("click", () => {
+    if (!editable || !actionTarget) return;
+    flipLed(actionTarget);
+  });
+
+  // --- Picking
+  function pick(event, objects) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNdc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.intersectObjects(objects, true);
+  }
+
+  function ledColorOf(object) {
+    for (let o = object; o; o = o.parent) {
+      if (o === ledRedModel) return "red";
+      if (o === ledGreenModel) return "green";
+    }
+    return null;
+  }
+
+  function handleClick(event) {
+    if (!editable) return;
+    const ledTargets = [ledRedModel, ledGreenModel].filter((m) => m.visible);
+    const hits = pick(event, [...pickGroup.children, ...ledTargets]);
+    // Prefer explicit targets: wire end, then pin, then LED body.
+    const wireEnd = hits.find((h) => h.object.userData.kind === "wireEnd");
+    const pinHit = hits.find((h) => h.object.userData.kind === "pin");
+    const ledHit = hits.find((h) => ledColorOf(h.object));
+
+    if (heldKey !== null) {
+      if (pinHit && !usedPinSet(heldKey).has(pinHit.object.userData.pin)) {
+        plugHeldInto(pinHit.object.userData.pin);
+      } else if (wireEnd && wireEnd.object.userData.key !== heldKey) {
+        setHeld(wireEnd.object.userData.key);
+      } else {
+        cancelHold();
+      }
+      return;
+    }
+    if (wireEnd) {
+      setHeld(wireEnd.object.userData.key);
+    } else if (ledHit) {
+      const color = ledColorOf(ledHit.object);
+      if (actionTarget === color) hideLedAction();
+      else showLedAction(color);
+    } else {
+      hideLedAction();
+    }
+  }
+
+  let downX = 0;
+  let downY = 0;
+  let downT = 0;
+  function onPointerDown(event) {
+    downX = event.clientX;
+    downY = event.clientY;
+    downT = performance.now();
+  }
+  function onPointerUp(event) {
+    const moved = Math.hypot(event.clientX - downX, event.clientY - downY);
+    if (moved < 6 && performance.now() - downT < 400) handleClick(event);
+  }
+  let hoverRaf = 0;
+  function onPointerMove(event) {
+    if (!editable || hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      const ledTargets = [ledRedModel, ledGreenModel].filter((m) => m.visible);
+      const hits = pick(event, [...pickGroup.children, ...ledTargets]);
+      const wireEnd = hits.find((h) => h.object.userData.kind === "wireEnd");
+      const pinHit = hits.find((h) => h.object.userData.kind === "pin");
+      const freePin = heldKey !== null && pinHit && !usedPinSet(heldKey).has(pinHit.object.userData.pin)
+        ? pinHit.object.userData.pin
+        : null;
+      const clickable = Boolean(wireEnd || freePin || (heldKey === null && hits.some((h) => ledColorOf(h.object))));
+      renderer.domElement.style.cursor = clickable ? "pointer" : "";
+      if (freePin !== hoverPin) {
+        hoverPin = freePin;
+        for (const ring of pinTargetsGroup.children) {
+          ring.material = ring.userData.pin === hoverPin ? pinTargetHoverMat : pinTargetMat;
+          ring.scale.setScalar(ring.userData.pin === hoverPin ? 1.35 : 1);
+        }
+        requestRender();
+      }
+    });
+  }
+  function onKeyDown(event) {
+    if (event.key === "Escape" && (heldKey !== null || actionTarget)) {
+      cancelHold();
+      hideLedAction();
+    }
+  }
+  renderer.domElement.addEventListener("pointerdown", onPointerDown);
+  renderer.domElement.addEventListener("pointerup", onPointerUp);
+  renderer.domElement.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("keydown", onKeyDown);
+
+  function setEditable(isEditable) {
+    editable = Boolean(isEditable);
+    if (!editable) {
+      cancelHold();
+      hideLedAction();
+      renderer.domElement.style.cursor = "";
+    }
+    viewport.classList.toggle("board-viewport--editable", editable);
+    pinTargetsGroup.visible = editable && heldKey !== null;
+    requestRender();
+  }
+
+  function getEdit() {
+    return cloneEdit(edit);
+  }
+
+  // Applies an edit coming from outside (e.g. the fallback panel). Invalid parts are ignored.
+  function setEdit(next) {
+    if (!next || typeof next !== "object") return;
+    const candidate = cloneEdit(edit);
+    if (next.wiring && typeof next.wiring === "object") {
+      for (const [key] of SLOT_ORDER) {
+        if (!(key in next.wiring) || !state.wiring[key]) continue; // unused components stay unused
+        const pin = next.wiring[key];
+        if (EDITABLE_PINS.includes(pin)) candidate.wiring[key] = pin;
+        else console.warn(`[board] setEdit: invalid pin "${pin}" for ${key}; ignored.`);
+      }
+    }
+    const pins = SLOT_ORDER.map(([key]) => candidate.wiring[key]).filter(Boolean);
+    if (new Set(pins).size !== pins.length) {
+      console.warn("[board] setEdit: two components on one pin; edit ignored.");
+      return;
+    }
+    for (const color of ["red", "green"]) {
+      const v = next.led_polarity?.[color];
+      if (v === "normal" || v === "reversed") candidate.led_polarity[color] = v;
+    }
+    edit = candidate;
+    heldKey = null;
+    rebuildWires();
+    refreshPinLabels();
+    applyLedPolarityTargets();
+  }
+
+  function resetEdit() {
+    edit = cloneEdit({ wiring: state.wiring, led_polarity: state.led_polarity });
+    heldKey = null;
+    hideLedAction();
+    rebuildWires();
+    refreshPinLabels();
+    applyLedPolarityTargets();
+    emitChange();
+  }
+
+  function onChange(callback) {
+    if (typeof callback !== "function") return () => {};
+    changeListeners.add(callback);
+    return () => changeListeners.delete(callback);
   }
 
   function normalizeState(raw) {
@@ -1775,6 +2138,13 @@ export function createBoard(rootElement) {
       ? raw.fault_pins.filter((p) => typeof p === "string" && p.trim()).map((p) => p.trim())
       : [];
 
+    const polarity = (val, name) => {
+      if (val === undefined || val === null || val === "normal") return "normal";
+      if (val === "reversed") return "reversed";
+      console.warn(`[board] Invalid led_polarity.${name} "${val}"; treating as "normal".`);
+      return "normal";
+    };
+
     return {
       status,
       wiring,
@@ -1783,6 +2153,10 @@ export function createBoard(rootElement) {
       sensor,
       fault_pins: faultPins,
       serial: raw.serial,
+      led_polarity: {
+        red: polarity(raw.led_polarity?.red, "red"),
+        green: polarity(raw.led_polarity?.green, "green"),
+      },
     };
   }
 
@@ -1811,11 +2185,16 @@ export function createBoard(rootElement) {
   // -------------------------------------------------------------------------
 
   function setState(rawState) {
+    markShadowsDirty();
     const next = normalizeState(rawState);
     if (!next) return;
 
     const prevSensorType = state.sensor?.type ?? null;
     state = next;
+    cancelHold();
+    hideLedAction();
+    edit = cloneEdit({ wiring: state.wiring, led_polarity: state.led_polarity });
+    applyLedPolarityTargets();
 
     ledRedModel.visible = Boolean(state.wiring.led_red);
     ledGreenModel.visible = Boolean(state.wiring.led_green);
@@ -1823,7 +2202,7 @@ export function createBoard(rootElement) {
     ensureSensorModel(state.sensor);
 
     const wiringSig = JSON.stringify({
-      w: state.wiring,
+      w: edit.wiring,
       sType: state.sensor?.type ?? null,
     });
     const wiringChanged = wiringSig !== prevWiringSig;
@@ -1843,11 +2222,7 @@ export function createBoard(rootElement) {
     }
 
     if (wiringChanged || faultChanged) {
-      const usedPins = new Set();
-      for (const [key] of SLOT_ORDER) {
-        if (state.wiring[key]) usedPins.add(state.wiring[key]);
-      }
-      rebuildPinLabels([...usedPins], new Set(state.fault_pins));
+      refreshPinLabels();
     }
 
     if (state.sensor) {
@@ -1956,11 +2331,16 @@ export function createBoard(rootElement) {
 
   function tick(nowMs) {
     rafId = null;
+    if (ambientOnly && nowMs - lastRenderMs < AMBIENT_FRAME_MS) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
 
     const lerpAlpha = 1 - Math.exp(-dt * 11);
-    let keepAlive = false;
+    let keepAlive = false; // something is changing now: render every frame
+    let ambientAlive = false; // only looping ambience (pulse, blink, hum): ~30 fps is enough
     const calmMotion = isReducedMotion() || isPaused;
 
     // 0. Smooth camera reset glide
@@ -2009,7 +2389,7 @@ export function createBoard(rootElement) {
       } else {
         const wave = 0.5 + 0.5 * Math.sin(nowMs * 0.005);
         targetStatusIntensity = 0.3 + wave * 2.4;
-        keepAlive = true;
+        ambientAlive = true;
       }
     }
 
@@ -2036,6 +2416,7 @@ export function createBoard(rootElement) {
 
     if (failing) {
       keepAlive = true;
+      markShadowsDirty();
       const t = (nowMs - failStartMs) / 500;
       targetStatusColor = colors.fault;
       targetStatusIntensity = 2.5 + Math.sin(t * Math.PI) * 2.6;
@@ -2062,7 +2443,7 @@ export function createBoard(rootElement) {
     ) {
       anim.statusColor.lerp(targetStatusColor, lerpAlpha);
       anim.statusIntensity = THREE.MathUtils.lerp(anim.statusIntensity, targetStatusIntensity, lerpAlpha);
-      keepAlive = true;
+      if (isLoading) ambientAlive = true; else keepAlive = true;
     } else {
       anim.statusColor.copy(targetStatusColor);
       anim.statusIntensity = targetStatusIntensity;
@@ -2093,8 +2474,24 @@ export function createBoard(rootElement) {
       return 2.2;
     };
 
-    const targetRedInt = computeLedTarget(state.leds.red, ledRedModel.visible);
-    const targetGreenInt = computeLedTarget(state.leds.green, ledGreenModel.visible);
+    const targetRedInt =
+      edit.led_polarity.red === "reversed" ? 0 : computeLedTarget(state.leds.red, ledRedModel.visible);
+    const targetGreenInt =
+      edit.led_polarity.green === "reversed" ? 0 : computeLedTarget(state.leds.green, ledGreenModel.visible);
+
+    // LED flip (PRD 12: reversed = rotated 180° about Y, so the polarity cues swap sides).
+    for (const [model, key] of [[ledRedModel, "red"], [ledGreenModel, "green"]]) {
+      const target = ledRotTarget[key];
+      const diff = target - model.rotation.y;
+      if (Math.abs(diff) > 0.002) {
+        model.rotation.y = calmMotion ? target : model.rotation.y + diff * Math.min(1, dt * 12);
+        keepAlive = true;
+        markShadowsDirty();
+        if (actionTarget === key) positionLedAction();
+      } else if (model.rotation.y !== target) {
+        model.rotation.y = target;
+      }
+    }
 
     const ledLerp = state.leds.red === "blink" || state.leds.green === "blink" ? Math.min(1, dt * 24) : lerpAlpha;
     if (Math.abs(anim.ledRedIntensity - targetRedInt) > 0.008) {
@@ -2126,7 +2523,7 @@ export function createBoard(rootElement) {
     if (buzzerActive) {
       const sounding = state.buzzer === "on" || (state.buzzer === "beep" && nowMs % 500 < 200);
       if (buzzerBody && !calmMotion) {
-        keepAlive = true;
+        ambientAlive = true;
         if (sounding) {
           buzzerBody.position.x = buzzerRestPos.x + Math.sin(nowMs * 0.25) * 0.025;
           buzzerBody.position.z = buzzerRestPos.z + Math.cos(nowMs * 0.31) * 0.025;
@@ -2154,6 +2551,7 @@ export function createBoard(rootElement) {
     if (Math.abs(anim.buttonPress - anim.targetButtonPress) > 0.01) {
       anim.buttonPress = THREE.MathUtils.lerp(anim.buttonPress, anim.targetButtonPress, lerpAlpha * 1.4);
       keepAlive = true;
+      markShadowsDirty();
     } else {
       anim.buttonPress = anim.targetButtonPress;
     }
@@ -2179,7 +2577,7 @@ export function createBoard(rootElement) {
         arc.scale.setScalar(distNorm * pulse);
         arc.material.opacity = calmMotion ? 0.35 : 0.2 + 0.25 * Math.sin(nowMs * 0.006 - idx * 1.2);
       });
-      if (!calmMotion) keepAlive = true;
+      if (!calmMotion) ambientAlive = true;
     }
 
     // 7. Fault pin rings & faulty wire pulse
@@ -2191,7 +2589,7 @@ export function createBoard(rootElement) {
           ring.scale.setScalar(1.0);
         }
       } else {
-        keepAlive = true;
+        ambientAlive = true;
         const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.008);
         faultRingMat.emissiveIntensity = 0.8 + pulse * 2.0;
         wireFaultMaterial.emissiveIntensity = 0.35 + pulse * 0.75;
@@ -2220,9 +2618,15 @@ export function createBoard(rootElement) {
     }
     if (activeSparks) keepAlive = true;
 
+    if (shadowsDirty) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowsDirty = false;
+    }
     renderer.render(scene, camera);
+    lastRenderMs = nowMs;
 
-    if (keepAlive) {
+    ambientOnly = !keepAlive && ambientAlive;
+    if (keepAlive || ambientAlive) {
       rafId = requestAnimationFrame(tick);
     }
   }
@@ -2252,8 +2656,44 @@ export function createBoard(rootElement) {
     setLoading,
     setMuted,
     setPaused,
+    setEditable,
+    getEdit,
+    setEdit,
+    resetEdit,
+    onChange,
     getModelSource() {
       return assetModels ? "assets" : "placeholder";
+    },
+    // Test aid: client (page) coordinates of a named object, e.g. "pin_13", "led_red",
+    // or "wire_led_red" (the wire's plug on the header). Null if not on screen.
+    screenPointOf(name) {
+      let obj = null;
+      let lift = 0;
+      if (name === "led_red") obj = ledRedModel;
+      else if (name === "led_green") obj = ledGreenModel;
+      else if (name.startsWith("wire_")) {
+        const pin = edit.wiring[name.slice(5)];
+        obj = pin ? devBoard.getObjectByName(`pin_${pin}`) : null;
+        lift = 0.25;
+      } else obj = devBoard.getObjectByName(name);
+      if (!obj) return null;
+      const wp = new THREE.Vector3();
+      obj.getWorldPosition(wp);
+      wp.y += name.startsWith("led_") ? 0.6 : lift;
+      wp.project(camera);
+      const rect = renderer.domElement.getBoundingClientRect();
+      return { x: rect.left + (wp.x * 0.5 + 0.5) * rect.width, y: rect.top + (-wp.y * 0.5 + 0.5) * rect.height };
+    },
+    // Dev aid: renders N frames back to back and returns ms per frame (GPU synced).
+    benchmark(frames = 60) {
+      const gl = renderer.getContext();
+      const px = new Uint8Array(4);
+      renderer.render(scene, camera);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const t0 = performance.now();
+      for (let i = 0; i < frames; i++) renderer.render(scene, camera);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return (performance.now() - t0) / frames;
     },
     getMemoryInfo() {
       return { ...renderer.info.memory };
@@ -2265,6 +2705,17 @@ export function createBoard(rootElement) {
       resizeObserver.disconnect();
       window.removeEventListener("pointerdown", handleUserGesture);
       window.removeEventListener("keydown", handleUserGesture);
+      window.removeEventListener("keydown", onKeyDown);
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
+      changeListeners.clear();
+      wireHeldMaterial.dispose();
+      pinTargetMat.dispose();
+      pinTargetHoverMat.dispose();
+      pinTargetGeo.dispose();
+      hitGeo.dispose();
+      hitMat.dispose();
       serial.dispose();
       buzzerAudio.dispose();
       controls.dispose();
