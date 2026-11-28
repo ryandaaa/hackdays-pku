@@ -320,7 +320,7 @@ Pemain adalah teknisi di meja servis, jadi adegannya meja servis, bukan neon cyb
 ## 9. Di luar cakupan
 
 - Compiler atau emulator Arduino sungguhan.
-- Drag-and-drop kabel.
+- Drag-and-drop kabel bebas dan lubang breadboard bebas. (Versi 2.0 hanya klik-kabel → klik-pin ke header papan, lihat bagian 12.)
 - Login, database, leaderboard online.
 - Deploy ke internet (demo dijalankan dari laptop; deploy hanya kalau semua selesai sebelum 15:00).
 
@@ -368,3 +368,114 @@ Cara kerja:
   1. Kabel USB-C + `adb reverse tcp:3000 tcp:3000`, supaya `http://localhost:3000` di board menuju laptop. Tidak bergantung Wi-Fi venue.
   2. Wi-Fi: board dan laptop di jaringan yang sama (hotspot HP kalau Wi-Fi venue memblokir), board membaca `http://<IP laptop>:3000`.
 - Alamat server diatur lewat satu variabel di program Python, supaya pindah jalur tidak perlu ubah kode lain.
+
+---
+
+## 12. Versi 2.0 — perbaiki rangkaian langsung di papan 3D
+
+Diputuskan 28 Nov 12:45. Bagian ini MENAMBAH kontrak di atas. Semua yang tidak disebut di sini tetap berlaku.
+
+### 12.1 Konsep
+
+Kodenya benar, rangkaiannya yang salah rakit. Pemain membaca kode sebagai "spesifikasi", lalu memperbaiki rangkaian di papan 3D:
+- **Colok ulang kabel**: klik ujung kabel di header papan → klik pin tujuan.
+- **Putar LED**: klik LED → tombol "Putar" (polaritas terbalik ↔ normal).
+
+Lalu tekan **Tes Alat**. Server membandingkan rangkaian pemain dengan rangkaian yang benar (pasti, tidak bisa diakali). Gemini membuat kasus dan menulis umpan balik berdasarkan apa yang dilakukan pemain.
+
+Bug kode (lupa `pinMode`, `>` terbalik, dll.) tidak dipakai di mode ini. Mode ketik lama tetap ada sebagai cadangan.
+
+### 12.2 Dua jenis kasus dan saklar mode
+
+- Setiap respons `POST /api/case` punya field baru `"kind": "wiring"` atau `"kind": "text"`. Client menampilkan UI sesuai `kind` kasus, bukan sesuai tebakan.
+- Server memilih jenis kasus dari env `GAME_MODE` (`wiring` | `text`, default `wiring`). `GET /api/health` menambah field `"mode"`.
+- Pengaman: kalau pukul 14:30 mode wiring belum stabil, cukup `GAME_MODE=text` lalu restart server. Game kembali ke mode ketik tanpa ubah kode.
+
+### 12.3 BoardState 2.0
+
+Satu field baru, wajib di kasus wiring dan dianggap normal kalau tidak ada:
+
+```json
+"led_polarity": { "red": "normal", "green": "reversed" }
+```
+
+Nilai: `"normal"` atau `"reversed"`. LED `reversed` tidak pernah menyala, apa pun kodenya.
+
+### 12.4 Jenis kerusakan rangkaian
+
+| Kode | Arti | Contoh |
+|---|---|---|
+| `WRONG_PIN` | komponen dicolok ke pin yang tidak dipakai kode | kode `LED = 13`, kabel di 12 |
+| `ANALOG_ON_DIGITAL` | sensor analog (`LDR`, `POT`, `TEMP`) dicolok ke pin digital padahal kode `analogRead(A0)` | LDR di pin 7 |
+| `SWAPPED` | dua komponen tertukar pinnya | LED di 8, buzzer di 13, kode kebalikannya |
+| `LED_REVERSED` | LED terpasang terbalik | `led_polarity.red = "reversed"` |
+
+- Mudah: tepat 1 kerusakan, `WRONG_PIN` atau `LED_REVERSED`.
+- Sedang: tepat 1 kerusakan dari mana saja.
+- Sulit: tepat 2 kerusakan (boleh jenis sama).
+- Sensor `ULTRASONIC` tidak dipakai di mode wiring (butuh 2 pin).
+- Tidak boleh ada dua komponen di pin yang sama, baik di rangkaian rusak maupun benar.
+- Pin yang dipakai di kode harus muncul tertulis di kode (`13`, `A0`, dll.), supaya pemain bisa menemukannya dengan membaca.
+
+### 12.5 API 2.0
+
+`POST /api/case` → seperti 5.2, plus `"kind"`. Untuk wiring: `board` = rangkaian rusak, `code` = kode yang benar.
+
+`POST /api/evaluate` untuk kasus wiring:
+```json
+// request
+{
+  "case_id": "c_8f3k2",
+  "attempt": 1,
+  "wiring": { "led_red": "13", "led_green": null, "buzzer": null, "sensor": "A0" },
+  "led_polarity": { "red": "normal", "green": "normal" }
+}
+// response
+{
+  "is_correct": false,
+  "score_delta": 0,
+  "feedback": "Kabel sensor sudah benar, tapi LED masih di pin 12. Cek baris 1 kodenya.",
+  "hint": "…",
+  "explanation": null,
+  "progress": { "correct": 1, "total": 2 },
+  "board": { "...": "BoardState: wiring & polaritas milik pemain, fault_pins = pin yang masih salah (hanya mulai attempt 2)" },
+  "source": "gemini"
+}
+```
+- Validasi server: 4 key `wiring` wajib ada; komponen yang `null` di kasus harus tetap `null`; pin harus valid (PRD 5.1); tidak boleh ada pin dobel. Gagal → 400.
+- `progress.correct` = jumlah sambungan + polaritas yang sudah sama dengan rangkaian benar, dihitung hanya dari komponen yang dipakai kasus. `total` = jumlah sambungan + LED yang dipakai.
+- Benar → respons sama seperti 5.2 (`board` = rangkaian benar, `explanation` terisi).
+- `answer` tidak dipakai di kasus wiring. Kasus `text` tetap memakai request lama.
+- `GET /api/last-result` tidak berubah (wrong/gameover/fixed tetap sama).
+
+### 12.6 Papan 3D 2.0 (tambahan API `board.js`)
+
+```js
+board.setEditable(isEditable)        // boleh/tidak boleh diubah pemain
+board.getEdit()                      // → { wiring, led_polarity } versi pemain saat ini
+board.setEdit({ wiring, led_polarity }) // terapkan dari luar (panel cadangan), tanpa memicu onChange
+board.resetEdit()                    // kembali ke rangkaian dari setState terakhir
+board.onChange(callback)             // callback({ wiring, led_polarity, dirty }) setiap pemain mengubah
+```
+- `setState(board)` selalu mengganti rangkaian dan menghapus suntingan pemain.
+- Klik dibedakan dari putar kamera: pointer bergerak < 6 px antara pointerdown dan pointerup = klik.
+- Pin yang sudah dipakai komponen lain tidak bisa dipilih.
+- `Esc` atau klik di tempat kosong membatalkan kabel yang sedang dipegang.
+
+### 12.7 Pemilik file 2.0 (tidak berubah, plus satu orang baru)
+
+- A: `server/*`. B: `public/js/board.js`, `public/css/board.css`, `public/board-demo.html`. C: `public/index.html`, `public/css/style.css`, `public/js/game.js`, `public/js/api.js`, `public/js/mock.js`. D: `public/assets/*`, `public/css/tokens.css`.
+- **F (revisi UI bebas)**: hanya `public/css/overrides.css` (dimuat paling akhir, jadi menang atas `style.css`) dan folder baru `public/assets/ui/`. Permintaan yang butuh ubah HTML/JS ditulis di `docs/ui-requests.md` untuk pemiliknya.
+- C dilarang mengganti nama `id` dan `class` yang sudah ada (hanya boleh menambah), supaya selector F tidak patah.
+
+Alur git 2.0: tiap orang kerja di branch sendiri (`a2/...`, `b2/...`, `c2/...`, `ui/...`), lalu buka pull request ke `main`. PR dicek dulu sebelum di-merge.
+
+### 12.8 Jadwal 2.0
+
+| Jam | Kegiatan |
+|---|---|
+| 12:55 | A, B, C mulai prompt 2.0. F boleh mulai kapan saja |
+| 13:50 | A: endpoint wiring bisa dites dengan `curl`. B: klik-kabel jalan di `board-demo.html`. C: mode wiring jalan di `?mock=1`. Masing-masing buka PR |
+| 14:00–14:30 | Merge + main bareng mode wiring |
+| 14:30 | Keputusan: tetap `wiring`, atau `GAME_MODE=text` |
+| 15:00 | Fitur dibekukan |
