@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fix the Circuit!</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/board.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  { "imports": {
+    "three": "/vendor/three/three.module.js",
+    "three/addons/": "/vendor/three/addons/"
+  } }
+  </script>
+  <script type="module" src="js/game.js"></script>
+</head>
+<body>
+  <!-- Start screen -->
+  <section id="screen-start" class="screen screen--center">
+    <div class="card start-card">
+      <img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" data-fallback="🔧 Fix the Circuit!">
+      <p class="lead">Jadi teknisi: baca cerita pelanggan, cari bug di kode Arduino, lalu ketik solusinya.</p>
+      <div id="server-banner" class="banner" hidden>
+        Server belum jalan. Coba mode latihan: <a href="?mock=1">buka dengan ?mock=1</a>
+      </div>
+      <fieldset class="difficulty">
+        <legend>Tingkat kesulitan</legend>
+        <label><input type="radio" name="difficulty" value="easy" checked><span>Mudah</span></label>
+        <label><input type="radio" name="difficulty" value="medium"><span>Sedang</span></label>
+        <label><input type="radio" name="difficulty" value="hard"><span>Sulit</span></label>
+      </fieldset>
+      <button id="btn-start" class="btn btn--primary btn--big">Mulai</button>
+      <p id="best-score" class="dim"></p>
+    </div>
+  </section>
+
+  <!-- Game screen -->
+  <section id="screen-game" class="screen" hidden>
+    <header class="hud">
+      <div class="hud__item" title="Skor">
+        <img src="assets/icons/score.svg" alt="" class="hud__icon" data-fallback="⭐">
+        <span class="hud__label">Skor</span>
+        <span id="hud-score" class="hud__value">0</span>
+        <span id="score-float" class="score-float" aria-hidden="true"></span>
+      </div>
+      <div class="hud__item" title="Streak">
+        <img src="assets/icons/streak.svg" alt="" class="hud__icon" data-fallback="🔥">
+        <span class="hud__label">Streak</span>
+        <span id="hud-streak" class="hud__value">0</span>
+      </div>
+      <div class="hud__item" title="Ronde">
+        <img src="assets/icons/round.svg" alt="" class="hud__icon" data-fallback="🔁">
+        <span class="hud__label">Ronde</span>
+        <span id="hud-round" class="hud__value">1</span>
+      </div>
+      <div id="hud-lives" class="hud__lives" aria-label="Nyawa"></div>
+      <button id="btn-mute" class="btn btn--icon" aria-pressed="false" aria-label="Matikan suara">🔊</button>
+    </header>
+
+    <main class="layout">
+      <article class="case-story panel">
+        <p class="case-meta"><span id="case-difficulty" class="tag"></span> <span id="case-source" class="dim"></span></p>
+        <h1 id="case-title" class="case-title">…</h1>
+        <p id="case-story" class="story"></p>
+      </article>
+
+      <div class="board-wrap">
+        <div id="board-root"></div>
+        <p id="loading-msg" class="loading-msg" hidden>Pelanggan berikutnya datang…</p>
+      </div>
+
+      <div class="case-code panel">
+        <div class="code-head">Kode pelanggan</div>
+        <pre class="code"><code id="case-code"></code></pre>
+      </div>
+
+      <div class="answer panel">
+        <form id="answer-form">
+          <label for="answer-input" class="answer-label">Apa yang rusak dan bagaimana memperbaikinya?</label>
+          <textarea id="answer-input" rows="2" maxlength="300" placeholder="Contoh: pin LED belum di-set OUTPUT" autocomplete="off"></textarea>
+          <div class="answer-row">
+            <span id="char-count" class="dim">0/300</span>
+            <div class="answer-buttons">
+              <button type="button" id="btn-giveup" class="btn btn--ghost">Nyerah</button>
+              <button type="submit" id="btn-submit" class="btn btn--primary">Kirim</button>
+            </div>
+          </div>
+        </form>
+        <div id="feedback" class="feedback" aria-live="polite" hidden>
+          <p id="fb-main" class="fb-main"></p>
+          <p id="fb-hint" class="fb-hint" hidden></p>
+          <p id="fb-solution" class="fb-solution" hidden></p>
+          <p id="fb-explanation" class="fb-explanation" hidden></p>
+          <button type="button" id="btn-retry" class="btn btn--ghost" hidden>Coba Lagi</button>
+          <button type="button" id="btn-next" class="btn btn--primary" hidden>Kasus Berikutnya</button>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Game over -->
+  <section id="screen-over" class="screen screen--center" hidden>
+    <div class="card">
+      <h1 class="over-title">Game Over</h1>
+      <p class="dim">Semua sekring putus. Bengkel tutup dulu.</p>
+      <dl class="stats">
+        <div><dt>Skor akhir</dt><dd id="over-score">0</dd></div>
+        <div><dt>Ronde tercapai</dt><dd id="over-round">1</dd></div>
+        <div><dt>Streak terbaik</dt><dd id="over-streak">0</dd></div>
+        <div><dt>Skor tertinggi</dt><dd id="over-best">0</dd></div>
+      </dl>
+      <p id="over-newbest" class="newbest" hidden>Rekor baru!</p>
+      <button id="btn-again" class="btn btn--primary btn--big">Main Lagi</button>
+    </div>
+  </section>
+</body>
+</html>
