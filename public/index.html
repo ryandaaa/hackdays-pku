@@ -76,8 +76,10 @@
     <main class="layout">
       <article class="case-story panel">
         <p class="case-meta"><span id="case-difficulty" class="tag"></span> <span id="case-source" class="dim"></span></p>
-        <h2 id="case-title" class="case-title">…</h2>
-        <p id="case-story" class="story"></p>
+        <div class="ui-panel-body">
+          <h2 id="case-title" class="case-title">…</h2>
+          <p id="case-story" class="story"></p>
+        </div>
       </article>
 
       <div id="board-wrap" class="board-wrap" data-tone="loading">
@@ -91,7 +93,8 @@
       </div>
 
       <div class="answer panel">
-        <form id="answer-form">
+        <div class="ui-panel-body">
+          <form id="answer-form">
           <label for="answer-input" class="answer-label">Apa yang rusak dan bagaimana memperbaikinya?</label>
           <textarea id="answer-input" rows="2" maxlength="300" placeholder="Contoh: pin LED belum di-set OUTPUT" autocomplete="off"></textarea>
           <div class="answer-row">
@@ -113,14 +116,6 @@
             <p class="dim wiring-tip">Arahkan ke satu baris untuk menyorot pin komponen itu di kode.</p>
             <div id="wiring-fields" class="wiring-fields"></div>
           </details>
-          <div class="answer-row">
-            <span id="wiring-note" class="dim" aria-live="polite">Ubah rangkaian dulu</span>
-            <div class="answer-buttons">
-              <button type="button" id="btn-reset" class="btn btn--ghost">Reset</button>
-              <button type="button" id="btn-giveup-wiring" class="btn btn--ghost">Nyerah</button>
-              <button type="button" id="btn-test" class="btn btn--primary">Tes Alat</button>
-            </div>
-          </div>
           <div class="hint-row">
             <button type="button" id="btn-hint" class="btn btn--ghost">Bantu aku (petunjuk)</button>
             <span id="hint-confirm" class="hint-confirm" hidden>
@@ -135,15 +130,32 @@
             <p id="hint-penalty" class="hint-penalty" hidden>Skor kasus ini dipotong 50%</p>
           </div>
         </div>
-        <div id="feedback" class="feedback" aria-live="polite" hidden>
-          <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>
-          <p id="fb-hint" class="fb-hint" hidden></p>
-          <p id="fb-solution" class="fb-solution" hidden></p>
-          <p id="fb-explanation" class="fb-explanation" hidden></p>
-          <button type="button" id="btn-retry" class="btn btn--ghost" hidden>Coba Lagi</button>
-          <button type="button" id="btn-next" class="btn btn--primary" hidden>Kasus Berikutnya</button>
         </div>
       </div>
+
+      <aside id="action-dock" class="action-dock panel">
+        <div class="ui-panel-bar">
+          <span class="ui-panel-bar-title">Uji Rangkaian</span>
+        </div>
+        <div class="ui-panel-body">
+          <div id="wiring-actions" class="wiring-actions">
+            <span id="wiring-note" class="dim" aria-live="polite">Ubah rangkaian dulu</span>
+            <div class="answer-buttons">
+              <button type="button" id="btn-reset" class="btn btn--ghost">Reset</button>
+              <button type="button" id="btn-giveup-wiring" class="btn btn--ghost">Nyerah</button>
+              <button type="button" id="btn-test" class="btn btn--primary">Tes Alat</button>
+            </div>
+          </div>
+          <div id="feedback" class="feedback" aria-live="polite" hidden>
+            <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>
+            <p id="fb-hint" class="fb-hint" hidden></p>
+            <p id="fb-solution" class="fb-solution" hidden></p>
+            <p id="fb-explanation" class="fb-explanation" hidden></p>
+            <button type="button" id="btn-retry" class="btn btn--ghost" hidden>Coba Lagi</button>
+            <button type="button" id="btn-next" class="btn btn--primary" hidden>Kasus Berikutnya</button>
+          </div>
+        </div>
+      </aside>
     </main>
   </section>
 

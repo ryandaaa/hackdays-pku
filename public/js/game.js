@@ -319,6 +319,7 @@ function showKind() {
   const wiring = isWiring();
   $('answer-form').hidden = wiring;
   $('wiring-panel').hidden = !wiring;
+  if ($('wiring-actions')) $('wiring-actions').hidden = !wiring;
 }
 
 function startWiring(c) {

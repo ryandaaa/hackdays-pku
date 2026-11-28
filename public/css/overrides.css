@@ -115,6 +115,7 @@ body {
   font-size: 0.88rem;
   line-height: 1.5;
   color: var(--ui-ink-dim);
+  text-align: justify;
 }
 
 .code,
@@ -211,6 +212,7 @@ body {
 #btn-mute::before,
 #btn-submit::before,
 #btn-giveup::before,
+#btn-giveup-wiring::before,
 #btn-retry::before,
 #btn-next::before,
 #btn-again::before,
@@ -250,7 +252,8 @@ body {
   mask-image: url("/assets/ui/send.svg");
 }
 
-#btn-giveup::before {
+#btn-giveup::before,
+#btn-giveup-wiring::before {
   -webkit-mask-image: url("/assets/ui/flag.svg");
   mask-image: url("/assets/ui/flag.svg");
 }
@@ -574,6 +577,24 @@ body.has-pattern-waves .screen--center {
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
+.case-meta::before {
+  content: "Cerita Kasus";
+  font-family: var(--ui-font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-ink-dim);
+}
+
+#case-difficulty {
+  display: none;
+}
+
+#case-source {
+  font-size: 0.74rem;
+  color: var(--ui-ink-dim);
+  opacity: 0.75;
+}
+
 .code-head {
   position: relative;
   display: flex;
@@ -635,6 +656,18 @@ body.has-pattern-waves .screen--center {
   color: var(--ui-ink-dim);
 }
 
+.ui-panel-bar-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-panel-bar-actions .ui-collapse-btn {
+  margin-left: 0;
+}
+
+.ui-expand-btn,
 .ui-collapse-btn {
   margin-left: auto;
   display: inline-flex;
@@ -652,10 +685,80 @@ body.has-pattern-waves .screen--center {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
+.ui-expand-btn {
+  margin-left: 0;
+}
+
+.ui-expand-btn:hover,
 .ui-collapse-btn:hover {
   background: var(--ui-surface-subtle);
   border-color: var(--ui-border-strong);
   color: var(--ui-ink);
+}
+
+.ui-expand-btn::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: url("/assets/ui/expand.svg") center / contain no-repeat;
+  mask: url("/assets/ui/expand.svg") center / contain no-repeat;
+}
+
+.ui-expand-btn[aria-pressed="true"]::before {
+  -webkit-mask-image: url("/assets/ui/minimize.svg");
+  mask-image: url("/assets/ui/minimize.svg");
+}
+
+.ui-popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(4, 5, 9, 0.56);
+  pointer-events: auto;
+}
+
+.ui-popup-backdrop[hidden] {
+  display: none;
+}
+
+#screen-game.has-petunjuk-popup .layout {
+  z-index: 55;
+}
+
+.answer.is-popup {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 72px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--ui-surface);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: var(--ui-glass-filter);
+  box-shadow: var(--ui-specular), 0 32px 90px rgba(0, 0, 0, 0.72);
+  pointer-events: auto;
+}
+
+.answer.is-popup .ui-panel-bar {
+  flex-shrink: 0;
+}
+
+.answer.is-popup .ui-panel-body {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.answer.is-popup .ui-collapse-btn {
+  display: none;
 }
 
 .ui-collapse-btn::before {
@@ -673,20 +776,21 @@ body.has-pattern-waves .screen--center {
   transform: rotate(0deg);
 }
 
-.case-story.is-collapsed .story {
+.case-story.is-collapsed .case-meta {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.case-story.is-collapsed .case-title,
+.case-story.is-collapsed .story,
+.case-story.is-collapsed .ui-panel-body {
   display: none;
 }
 
-.case-story.is-collapsed .case-meta {
-  margin-bottom: 4px;
-}
-
-.case-story.is-collapsed .case-title {
-  margin: 0;
-  font-size: 0.94rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ui-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .case-code.is-collapsed {
@@ -709,8 +813,19 @@ body.has-pattern-waves .screen--center {
   border-bottom: 0;
 }
 
-.answer.is-collapsed #answer-form,
-.answer.is-collapsed #feedback {
+.answer.is-collapsed > :not(.ui-panel-bar),
+.action-dock.is-collapsed > :not(.ui-panel-bar) {
+  display: none;
+}
+
+.action-dock.is-collapsed .ui-panel-bar {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* Hide Serial Monitor; bottom-right slot is now .action-dock */
+.board-serial {
   display: none;
 }
 
@@ -880,6 +995,220 @@ body.has-pattern-waves .screen--center {
   font-size: 0.86rem;
 }
 
+/* ---------- Wiring & Hint Controls inside Panel Jawaban ---------- */
+
+.wiring {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiring[hidden] {
+  display: none;
+}
+
+.wiring-help {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--ui-ink-dim);
+}
+
+.wiring-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--ui-surface-deep);
+  border: 1px solid var(--ui-border);
+}
+
+.wiring-progress .hud__label {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ui-ink-dim);
+}
+
+.wiring-progress .hud__value {
+  font-family: var(--ui-font-mono);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+
+.wiring-details {
+  background: var(--ui-surface-deep);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  padding: 0 12px;
+  margin: 0;
+}
+
+.wiring-details summary {
+  min-height: 40px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ui-ink);
+}
+
+.wiring-tip {
+  color: var(--ui-ink-dim);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  margin: 0 0 8px;
+}
+
+.wiring-fields {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.wiring-field {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(16, 18, 26, 0.72);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+}
+
+.wiring-field label {
+  grid-column: 1 / -1;
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ui-ink);
+  line-height: 1.35;
+}
+
+.wiring-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: var(--ui-surface-flat);
+  border: 1px solid var(--ui-border-strong);
+  color: var(--ui-ink);
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
+.wiring-field .polarity {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.wiring-field .polarity:only-of-type {
+  grid-column: auto;
+}
+
+.wiring-field select:last-child {
+  grid-column: 1 / -1;
+}
+
+.wiring .answer-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+#wiring-note {
+  font-size: 0.78rem;
+  color: var(--ui-ink-dim);
+}
+
+.wiring-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiring-actions[hidden] {
+  display: none;
+}
+
+.action-dock:has(#wiring-actions[hidden]):has(#feedback[hidden]) {
+  display: none;
+}
+
+.wiring-actions .answer-buttons,
+.wiring .answer-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.wiring-actions .answer-buttons #btn-test,
+.wiring .answer-buttons #btn-test {
+  grid-column: 1 / -1;
+}
+
+.wiring-actions .answer-buttons .btn,
+.wiring .answer-buttons .btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.hint-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+#btn-hint {
+  width: 100%;
+  min-height: 42px;
+  font-size: 0.82rem;
+  color: var(--ui-ink-dim);
+}
+
+.hint-confirm {
+  background: var(--ui-surface-deep);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  justify-content: space-between;
+}
+
+.hint-panel {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-deep);
+  border: 1px solid var(--ui-border);
+  font-size: 0.83rem;
+}
+
+.hint-card {
+  background: rgba(16, 18, 26, 0.72);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+}
+
+.hint-card-tip,
+.hint-note {
+  color: var(--ui-ink-dim);
+}
+
 /* ---------- Fullscreen 3D + 360px Left Floating Rail (Desktop >= 900px) ---------- */
 
 @media (min-width: 900px) {
@@ -969,22 +1298,41 @@ body.has-pattern-waves .screen--center {
     border-radius: 0;
   }
 
-  /* Float Serial Monitor cleanly at bottom-right with matching Vapor Glass frame */
-  .board-serial {
+  /* Float Action Dock cleanly at bottom-right (Reset / Nyerah / Tes Alat + Feedback) */
+  .action-dock {
     position: fixed;
     right: 16px;
     bottom: 16px;
     z-index: 20;
     width: 320px;
-    height: 128px;
-    flex: none;
-    background: var(--ui-surface);
-    -webkit-backdrop-filter: blur(14px) saturate(170%);
-    backdrop-filter: var(--ui-glass-filter);
-    border: 1px solid var(--ui-border-strong);
-    border-radius: 16px;
-    box-shadow: var(--ui-specular), var(--ui-shadow);
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
+    pointer-events: auto;
+    background: var(--ui-surface);
+  }
+
+  .action-dock .ui-panel-bar,
+  .answer .ui-panel-bar,
+  .case-story .case-meta {
+    flex-shrink: 0;
+  }
+
+  .action-dock .ui-panel-body,
+  .answer .ui-panel-body,
+  .case-story .ui-panel-body {
+    overflow-y: auto;
+    padding-right: 4px;
+    margin-right: -4px;
+  }
+
+  .action-dock .ui-collapse-btn::before {
+    transform: rotate(0deg);
+  }
+
+  .action-dock .ui-collapse-btn[aria-expanded="false"]::before {
+    transform: rotate(180deg);
   }
 
   .board-serial-header {
@@ -1021,7 +1369,6 @@ body.has-pattern-waves .screen--center {
     z-index: 25;
   }
 
-  /* Explicitly raise left-rail cards ABOVE .board-wrap inside .layout */
   .case-story,
   .case-code,
   .answer {
@@ -1029,9 +1376,6 @@ body.has-pattern-waves .screen--center {
     z-index: 20;
     pointer-events: auto;
     background: var(--ui-surface);
-  }
-
-  .case-code {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -1046,8 +1390,7 @@ body.has-pattern-waves .screen--center {
   }
 
   .answer {
-    max-height: 44vh;
-    overflow-y: auto;
+    max-height: min(56vh, 480px);
   }
 
   .answer-buttons {
@@ -1151,6 +1494,7 @@ body.has-pattern-waves .screen--center {
     padding: 14px;
   }
 
+  .ui-expand-btn,
   .ui-collapse-btn {
     width: 36px;
     height: 36px;

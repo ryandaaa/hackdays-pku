@@ -98,51 +98,103 @@ function attachPanelControls() {
     panels.push({ el: codePanel, btn });
   }
 
-  // 3. Answer panel (.answer)
+  // 3. Hints / Answer panel (.answer) -> titled "Petunjuk" + center pop-up toggle
   const answerPanel = document.querySelector(".answer");
+  const layoutEl = document.querySelector("#screen-game .layout");
+  const screenGame = document.getElementById("screen-game");
   if (answerPanel && !answerPanel.querySelector(".ui-panel-bar")) {
     const bar = document.createElement("div");
     bar.className = "ui-panel-bar";
     const title = document.createElement("span");
     title.className = "ui-panel-bar-title";
-    title.textContent = "Panel Jawaban";
-    const btn = createCollapseBtn("Lipat panel jawaban", (b) => {
+    title.textContent = "Petunjuk";
+
+    const actions = document.createElement("div");
+    actions.className = "ui-panel-bar-actions";
+
+    const btn = createCollapseBtn("Lipat panel petunjuk", (b) => {
       const next = !answerPanel.classList.contains("is-collapsed");
       setPanelCollapsed(answerPanel, b, next);
     });
-    bar.append(title, btn);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "ui-popup-backdrop";
+    backdrop.hidden = true;
+    layoutEl?.appendChild(backdrop);
+
+    const expandBtn = document.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = "ui-expand-btn";
+    expandBtn.setAttribute("aria-pressed", "false");
+    expandBtn.setAttribute("aria-label", "Perbesar petunjuk ke tengah");
+    expandBtn.title = "Perbesar petunjuk ke tengah";
+
+    function setPopup(open) {
+      const next = Boolean(open);
+      if (next && answerPanel.classList.contains("is-collapsed")) {
+        setPanelCollapsed(answerPanel, btn, false);
+      }
+      answerPanel.classList.toggle("is-popup", next);
+      screenGame?.classList.toggle("has-petunjuk-popup", next);
+      backdrop.hidden = !next;
+      expandBtn.setAttribute("aria-pressed", String(next));
+      const label = next ? "Kembalikan ke posisi semula" : "Perbesar petunjuk ke tengah";
+      expandBtn.setAttribute("aria-label", label);
+      expandBtn.title = label;
+    }
+
+    expandBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      playClick(0.45);
+      setPopup(!answerPanel.classList.contains("is-popup"));
+    });
+
+    backdrop.addEventListener("click", () => {
+      playClick(0.4);
+      setPopup(false);
+    });
+
+    document.getElementById("btn-exit")?.addEventListener("click", () => setPopup(false));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && answerPanel.classList.contains("is-popup")) {
+        setPopup(false);
+      }
+    });
+
+    actions.append(expandBtn, btn);
+    bar.append(title, actions);
     answerPanel.prepend(bar);
     panels.push({ el: answerPanel, btn });
+  }
 
-    // Auto-expand answer panel whenever feedback appears
+  // 4. Bottom-right Action Dock (#action-dock: Reset / Nyerah / Tes Alat + Feedback)
+  const actionDock = document.getElementById("action-dock");
+  const dockBar = actionDock?.querySelector(".ui-panel-bar");
+  if (actionDock && dockBar && !dockBar.querySelector(".ui-collapse-btn")) {
+    const btn = createCollapseBtn("Lipat panel kontrol uji", (b) => {
+      const next = !actionDock.classList.contains("is-collapsed");
+      setPanelCollapsed(actionDock, b, next);
+    });
+    dockBar.appendChild(btn);
+    panels.push({ el: actionDock, btn });
+
+    // Auto-expand action dock whenever feedback appears
     const feedback = document.getElementById("feedback");
     if (feedback) {
       const fbObs = new MutationObserver(() => {
-        if (!feedback.hidden && answerPanel.classList.contains("is-collapsed")) {
-          setPanelCollapsed(answerPanel, btn, false);
+        if (!feedback.hidden && actionDock.classList.contains("is-collapsed")) {
+          setPanelCollapsed(actionDock, btn, false);
         }
       });
       fbObs.observe(feedback, { attributes: true, attributeFilter: ["hidden"] });
     }
   }
 
-  // 4. Serial Monitor inside #board-root (mounted asynchronously by board.js)
+  // Serial monitor hidden per user preference (replaced by #action-dock)
   let serialEntry = null;
-  function tryAttachSerialToggle() {
-    const serial = document.querySelector("#board-root .board-serial");
-    const header = serial?.querySelector(".board-serial-header");
-    if (!serial || !header || header.querySelector(".ui-collapse-btn")) return;
-
-    const btn = createCollapseBtn("Lipat serial monitor", (b) => {
-      const next = !serial.classList.contains("is-collapsed");
-      setPanelCollapsed(serial, b, next);
-    });
-    header.appendChild(btn);
-    serialEntry = { el: serial, btn };
-  }
+  function tryAttachSerialToggle() {}
 
   // 5. Global "Mode Bersih" button placed alongside camera tools
-  const screenGame = document.getElementById("screen-game");
   let cleanMode = false;
   let focusBtn = null;
 
