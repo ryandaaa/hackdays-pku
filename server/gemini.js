@@ -3,25 +3,31 @@ import {
   buildEvaluateAnswerPrompt,
   buildGenerateCasePrompt,
   buildGenerateWiringCasePrompt,
+  buildHintNotePrompt,
   buildWiringFeedbackPrompt
 } from "./prompts.js";
 
 const DEFAULT_MODEL = "gemini-3.6-flash";
 const GEMINI_TIMEOUT_MS = 25_000;
 const WIRING_FEEDBACK_TIMEOUT_MS = 8_000;
+const HINT_NOTE_TIMEOUT_MS = 6_000;
+
+export const WIRING_KEYS = ["led_red", "led_green", "buzzer", "sensor", "servo", "fan"];
+export const PWM_PINS = new Set(["3", "5", "6", "9", "10", "11"]);
+export const ANALOG_SENSOR_TYPES = new Set(["LDR", "POT", "TEMP"]);
 
 const VALID_LED_STATES = new Set(["on", "off", "blink"]);
 const VALID_LED_POLARITIES = new Set(["normal", "reversed"]);
 const VALID_BUZZER_STATES = new Set(["off", "on", "beep"]);
+const VALID_FAN_STATES = new Set(["off", "slow", "fast"]);
 const VALID_SENSOR_TYPES = new Set(["LDR", "POT", "ULTRASONIC", "TEMP", "BUTTON", "PIR"]);
-const ANALOG_SENSOR_TYPES = new Set(["LDR", "POT", "TEMP"]);
 const VALID_UNITS = new Set(["", "cm", "°C"]);
-const WIRING_KEYS = ["led_red", "led_green", "buzzer", "sensor"];
 const VALID_FAULT_TYPES = new Set([
   "WRONG_PIN",
   "ANALOG_ON_DIGITAL",
   "SWAPPED",
-  "LED_REVERSED"
+  "LED_REVERSED",
+  "NOT_PWM"
 ]);
 const EASY_FAULT_TYPES = new Set(["WRONG_PIN", "LED_REVERSED"]);
 
@@ -38,6 +44,31 @@ const LED_POLARITY_SCHEMA = {
   required: ["red", "green"]
 };
 
+const ROLES_SCHEMA = {
+  type: "object",
+  properties: {
+    led_red: { type: "string" },
+    led_green: { type: "string" },
+    buzzer: { type: "string" },
+    sensor: { type: "string" },
+    servo: { type: "string" },
+    fan: { type: "string" }
+  }
+};
+
+const SERVO_SCHEMA = {
+  anyOf: [
+    {
+      type: "object",
+      properties: {
+        angle: { type: "number", minimum: 0, maximum: 180 }
+      },
+      required: ["angle"]
+    },
+    { type: "null" }
+  ]
+};
+
 const BOARD_STATE_SCHEMA = {
   type: "object",
   properties: {
@@ -48,9 +79,11 @@ const BOARD_STATE_SCHEMA = {
         led_red: PIN_SCHEMA,
         led_green: PIN_SCHEMA,
         buzzer: PIN_SCHEMA,
-        sensor: PIN_SCHEMA
+        sensor: PIN_SCHEMA,
+        servo: PIN_SCHEMA,
+        fan: PIN_SCHEMA
       },
-      required: ["led_red", "led_green", "buzzer", "sensor"]
+      required: ["led_red", "led_green", "buzzer", "sensor", "servo", "fan"]
     },
     leds: {
       type: "object",
@@ -97,6 +130,9 @@ const WIRING_BOARD_STATE_SCHEMA = {
   properties: {
     ...BOARD_STATE_SCHEMA.properties,
     led_polarity: LED_POLARITY_SCHEMA,
+    servo: SERVO_SCHEMA,
+    fan: { type: "string", enum: ["off", "slow", "fast"] },
+    roles: ROLES_SCHEMA,
     sensor: {
       anyOf: [
         {
@@ -123,6 +159,9 @@ const WIRING_BOARD_STATE_SCHEMA = {
     "led_polarity",
     "buzzer",
     "sensor",
+    "servo",
+    "fan",
+    "roles",
     "serial",
     "fault_pins"
   ]
@@ -181,7 +220,13 @@ const WIRING_CASE_JSON_SCHEMA = {
         properties: {
           type: {
             type: "string",
-            enum: ["WRONG_PIN", "ANALOG_ON_DIGITAL", "SWAPPED", "LED_REVERSED"]
+            enum: [
+              "WRONG_PIN",
+              "ANALOG_ON_DIGITAL",
+              "SWAPPED",
+              "LED_REVERSED",
+              "NOT_PWM"
+            ]
           },
           component: { type: "string" }
         },
@@ -227,6 +272,14 @@ const WIRING_FEEDBACK_JSON_SCHEMA = {
     feedback: { type: "string" }
   },
   required: ["feedback"]
+};
+
+const HINT_NOTE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    note: { type: "string" }
+  },
+  required: ["note"]
 };
 
 let cachedClient = null;
@@ -308,15 +361,15 @@ export function normalizePin(rawPin) {
 }
 
 /**
- * Normalizes and validates a BoardState object against PRD 5.1 & 12.3 rules.
+ * Normalizes and validates a BoardState object against PRD 5.1, 12.3, and 13.1–13.2 rules.
  * Throws an error if required fields are missing or values cannot be repaired.
  * @param {unknown} board
  * @param {"fault"|"fixed"} status
- * @param {{ requireLedPolarity?: boolean }} [options]
+ * @param {{ requireLedPolarity?: boolean, requireRoles?: boolean }} [options]
  * @returns {object}
  */
 export function normalizeBoard(board, status, options = {}) {
-  const { requireLedPolarity = false } = options;
+  const { requireLedPolarity = false, requireRoles = false } = options;
 
   if (status !== "fault" && status !== "fixed") {
     throw new Error(`Invalid board status: ${status}`);
@@ -332,7 +385,9 @@ export function normalizeBoard(board, status, options = {}) {
     led_red: normalizePin(board.wiring.led_red),
     led_green: normalizePin(board.wiring.led_green),
     buzzer: normalizePin(board.wiring.buzzer),
-    sensor: normalizePin(board.wiring.sensor)
+    sensor: normalizePin(board.wiring.sensor),
+    servo: normalizePin(board.wiring.servo),
+    fan: normalizePin(board.wiring.fan)
   };
 
   if (!board.leds || typeof board.leds !== "object") {
@@ -408,6 +463,44 @@ export function normalizeBoard(board, status, options = {}) {
     sensor = { type: sensorType, label, value, unit };
   }
 
+  let servo = null;
+  if (wiring.servo !== null) {
+    if (!board.servo || typeof board.servo !== "object" || Array.isArray(board.servo)) {
+      throw new Error("BoardState.servo must be an object when wiring.servo is set");
+    }
+    const rawAngle = board.servo.angle;
+    if (typeof rawAngle !== "number" || !Number.isFinite(rawAngle)) {
+      throw new Error(`Invalid servo angle: ${rawAngle}`);
+    }
+    servo = { angle: Math.round(Math.max(0, Math.min(180, rawAngle))) };
+  }
+
+  let fan = "off";
+  if (wiring.fan !== null) {
+    const rawFan = String(board.fan ?? "").trim().toLowerCase();
+    if (!VALID_FAN_STATES.has(rawFan)) {
+      throw new Error(`Invalid fan state: ${rawFan}`);
+    }
+    fan = rawFan;
+  }
+
+  const roles = {};
+  const rawRoles =
+    board.roles && typeof board.roles === "object" && !Array.isArray(board.roles)
+      ? board.roles
+      : {};
+  for (const key of WIRING_KEYS) {
+    if (wiring[key] === null) continue;
+    const rawLabel = rawRoles[key];
+    const label = typeof rawLabel === "string" ? rawLabel.trim().slice(0, 24) : "";
+    if (requireRoles && !label) {
+      throw new Error(`BoardState.roles.${key} must be a non-empty string`);
+    }
+    if (label) {
+      roles[key] = label;
+    }
+  }
+
   if (!Array.isArray(board.serial)) {
     throw new Error("BoardState.serial must be an array");
   }
@@ -441,6 +534,9 @@ export function normalizeBoard(board, status, options = {}) {
     led_polarity: ledPolarity,
     buzzer,
     sensor,
+    servo,
+    fan,
+    roles,
     serial,
     fault_pins: faultPins
   };
@@ -560,7 +656,7 @@ function parseSwappedComponents(raw) {
 }
 
 /**
- * Validates and normalizes a 2.0 wiring-mode case against PRD 12.3 & 12.4 rules.
+ * Validates and normalizes a 3.0 wiring-mode case against PRD 12.3, 12.4, and 13.1–13.3 rules.
  * Throws if any rule fails so the server discards it and falls back.
  * @param {unknown} raw
  * @param {"easy"|"medium"|"hard"} difficulty
@@ -589,10 +685,12 @@ export function validateAndNormalizeWiringCase(raw, difficulty) {
   }
 
   const boardFault = normalizeBoard(raw.board_fault, "fault", {
-    requireLedPolarity: true
+    requireLedPolarity: true,
+    requireRoles: true
   });
   const boardFixed = normalizeBoard(raw.board_fixed, "fixed", {
-    requireLedPolarity: true
+    requireLedPolarity: true,
+    requireRoles: true
   });
 
   if (
@@ -605,16 +703,50 @@ export function validateAndNormalizeWiringCase(raw, difficulty) {
   assertNoDuplicatePins(boardFault.wiring, "board_fault.wiring");
   assertNoDuplicatePins(boardFixed.wiring, "board_fixed.wiring");
 
+  let activeCount = 0;
   for (const key of WIRING_KEYS) {
-    if ((boardFault.wiring[key] === null) !== (boardFixed.wiring[key] === null)) {
+    const faultNull = boardFault.wiring[key] === null;
+    const fixedNull = boardFixed.wiring[key] === null;
+    if (faultNull !== fixedNull) {
       throw new Error(`Active component mismatch between fault and fixed for ${key}`);
     }
+    if (!fixedNull) {
+      activeCount += 1;
+    }
   }
+  if (activeCount < 1 || activeCount > 4) {
+    throw new Error(`Active component count must be 1-4, got ${activeCount}`);
+  }
+
   if (
     boardFixed.sensor !== null &&
     boardFault.sensor?.type !== boardFixed.sensor.type
   ) {
     throw new Error("Sensor type mismatch between board_fault and board_fixed");
+  }
+
+  // Enforce PRD 13.1 pin capabilities on board_fixed.
+  for (const digitalComp of ["led_red", "led_green", "buzzer"]) {
+    const pin = boardFixed.wiring[digitalComp];
+    if (pin !== null && !/^\d+$/.test(pin)) {
+      throw new Error(`${digitalComp} fixed pin must be digital 2-13, got ${pin}`);
+    }
+  }
+  if (boardFixed.wiring.sensor !== null && boardFixed.sensor) {
+    const isAnalog = ANALOG_SENSOR_TYPES.has(boardFixed.sensor.type);
+    const pin = boardFixed.wiring.sensor;
+    if (isAnalog && !/^A[0-5]$/.test(pin)) {
+      throw new Error(`Analog sensor ${boardFixed.sensor.type} fixed pin must be A0-A5, got ${pin}`);
+    }
+    if (!isAnalog && !/^\d+$/.test(pin)) {
+      throw new Error(`Digital sensor ${boardFixed.sensor.type} fixed pin must be 2-13, got ${pin}`);
+    }
+  }
+  for (const pwmComp of ["servo", "fan"]) {
+    const pin = boardFixed.wiring[pwmComp];
+    if (pin !== null && !PWM_PINS.has(pin)) {
+      throw new Error(`${pwmComp} fixed pin must be PWM (3,5,6,9,10,11), got ${pin}`);
+    }
   }
 
   if (
@@ -669,12 +801,33 @@ export function validateAndNormalizeWiringCase(raw, difficulty) {
         throw new Error(`LED_REVERSED targets unused component ${comp}`);
       }
       if (boardFault.led_polarity[color] !== "reversed") {
-        throw new Error(`LED_REVERSED declared for ${comp} but led_polarity.${color} is not reversed`);
+        throw new Error(
+          `LED_REVERSED declared for ${comp} but led_polarity.${color} is not reversed`
+        );
       }
       if (accountedPolarityLeds.has(color)) {
         throw new Error(`Duplicate LED_REVERSED fault for ${comp}`);
       }
       accountedPolarityLeds.add(color);
+      normalizedFaults.push({ type, component: comp });
+    } else if (type === "NOT_PWM") {
+      const comp = parseComponentKey(fault.component);
+      if (comp !== "servo" && comp !== "fan") {
+        throw new Error(`NOT_PWM must target servo or fan, got ${comp}`);
+      }
+      if (boardFixed.wiring[comp] === null) {
+        throw new Error(`NOT_PWM targets unused component ${comp}`);
+      }
+      const faultPin = boardFault.wiring[comp];
+      if (!/^\d+$/.test(faultPin ?? "") || PWM_PINS.has(faultPin)) {
+        throw new Error(
+          `NOT_PWM fault pin for ${comp} must be non-PWM digital pin, got ${faultPin}`
+        );
+      }
+      if (accountedPinComps.has(comp)) {
+        throw new Error(`Duplicate pin fault targeting ${comp}`);
+      }
+      accountedPinComps.add(comp);
       normalizedFaults.push({ type, component: comp });
     } else if (type === "ANALOG_ON_DIGITAL") {
       const comp = parseComponentKey(fault.component);
@@ -685,10 +838,14 @@ export function validateAndNormalizeWiringCase(raw, difficulty) {
         throw new Error("ANALOG_ON_DIGITAL requires an analog sensor (LDR/POT/TEMP)");
       }
       if (!/^A[0-5]$/.test(boardFixed.wiring.sensor ?? "")) {
-        throw new Error(`ANALOG_ON_DIGITAL fixed pin must be A0-A5, got ${boardFixed.wiring.sensor}`);
+        throw new Error(
+          `ANALOG_ON_DIGITAL fixed pin must be A0-A5, got ${boardFixed.wiring.sensor}`
+        );
       }
       if (!/^\d+$/.test(boardFault.wiring.sensor ?? "")) {
-        throw new Error(`ANALOG_ON_DIGITAL fault pin must be digital, got ${boardFault.wiring.sensor}`);
+        throw new Error(
+          `ANALOG_ON_DIGITAL fault pin must be digital, got ${boardFault.wiring.sensor}`
+        );
       }
       if (accountedPinComps.has("sensor")) {
         throw new Error("Duplicate pin fault targeting sensor");
@@ -754,7 +911,21 @@ export function validateAndNormalizeWiringCase(raw, difficulty) {
     );
   }
 
-  // Enforce board_fault.fault_pins to contain ONLY pins of faulty components.
+  // Validate PRD 13.3 faulty behavior for servo/fan when they have pin faults.
+  if (accountedPinComps.has("fan") && boardFault.fan !== "off") {
+    throw new Error(`Faulty fan in board_fault must be "off", got ${boardFault.fan}`);
+  }
+  if (
+    accountedPinComps.has("servo") &&
+    boardFault.servo &&
+    boardFault.servo.angle !== 0
+  ) {
+    throw new Error(
+      `Faulty servo in board_fault must stay stationary at angle 0, got ${boardFault.servo.angle}`
+    );
+  }
+
+  // Keep internal fault_pins accurate for reference (server strips to [] in /api/case).
   const faultyComps = new Set(actualPinDiffComps);
   for (const color of actualPolarityDiffLeds) {
     faultyComps.add(color === "red" ? "led_red" : "led_green");
@@ -874,7 +1045,7 @@ export async function generateCase(difficulty, previousTitles = []) {
 }
 
 /**
- * Generates, validates, and normalizes a 2.0 wiring-mode case using Gemini.
+ * Generates, validates, and normalizes a 3.0 wiring-mode case using Gemini.
  * @param {"easy"|"medium"|"hard"} difficulty
  * @param {string[]} previousTitles
  * @returns {Promise<object>}
@@ -930,4 +1101,25 @@ export async function generateWiringFeedback(params) {
   }
 
   return raw.feedback.trim();
+}
+
+/**
+ * Generates a 1-sentence hint note for POST /api/hint level 2 using Gemini (6s timeout).
+ * @param {object} params
+ * @returns {Promise<string>}
+ */
+export async function generateHintNote(params) {
+  const prompt = buildHintNotePrompt(params);
+  const raw = await callGeminiJson(
+    prompt,
+    HINT_NOTE_JSON_SCHEMA,
+    HINT_NOTE_TIMEOUT_MS,
+    "minimal"
+  );
+
+  if (!raw || typeof raw !== "object" || typeof raw.note !== "string" || !raw.note.trim()) {
+    throw new Error("Invalid hint note payload from Gemini");
+  }
+
+  return raw.note.trim();
 }
