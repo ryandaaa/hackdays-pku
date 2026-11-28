@@ -96,6 +96,10 @@ function saveBest(v) {
 function applyImgFallbacks() {
   document.querySelectorAll('img[data-fallback]').forEach((img) => {
     const swap = () => {
+      if (!img.dataset.fallback) {
+        img.remove(); // decorative icon: nothing to show until the asset exists
+        return;
+      }
       const span = document.createElement('span');
       span.className = img.className + ' img-fallback';
       span.textContent = img.dataset.fallback;
@@ -147,7 +151,7 @@ function highlightLine(line) {
 }
 
 function renderCode(code) {
-  const lines = String(code || '').split('\n');
+  const lines = String(code || '// menunggu kode dari pelanggan…').split('\n');
   $('case-code').innerHTML = lines
     .map((l, i) => `<span class="code-line"><span class="ln">${i + 1}</span><span class="lc">${highlightLine(l) || ' '}</span></span>`)
     .join('');
@@ -167,8 +171,10 @@ function renderLives(lostIndex = -1) {
     const img = document.createElement('img');
     img.src = ok ? 'assets/icons/fuse-ok.svg' : 'assets/icons/fuse-blown.svg';
     img.alt = ok ? 'Sekring utuh' : 'Sekring putus';
+    img.width = 18;
+    img.height = 40;
     img.className = 'fuse' + (ok ? '' : ' fuse--blown') + (i === lostIndex ? ' fuse--pop' : '');
-    img.dataset.fallback = ok ? '🟢' : '💥';
+    img.dataset.fallback = ok ? '▮' : '╳';
     wrap.appendChild(img);
   }
   wrap.setAttribute('aria-label', `Nyawa ${game.lives} dari ${MAX_LIVES}`);
@@ -187,6 +193,11 @@ function floatScore(points) {
   el.classList.remove('score-float--go');
   void el.offsetWidth; // restart animation
   el.classList.add('score-float--go');
+}
+
+// The board frame mirrors the STATUS lamp so the board stays the focal point.
+function setBoardTone(tone) {
+  $('board-wrap').dataset.tone = tone; // loading | fault | fixed
 }
 
 function setBusy(busy) {
@@ -267,6 +278,7 @@ async function loadCase() {
   $('case-source').textContent = '';
   renderCode('');
   game.board.setLoading(true);
+  setBoardTone('loading');
 
   try {
     const c = await getCase({
@@ -283,6 +295,7 @@ async function loadCase() {
     renderCode(c.code);
     game.board.setLoading(false);
     game.board.setState(c.board);
+    setBoardTone('fault');
     play('newcase');
     setBusy(false);
     $('answer-input').focus();
@@ -336,6 +349,7 @@ function onCorrect(res) {
   if (points > 0) floatScore(points);
   game.board.setState(res.board);
   game.board.celebrate();
+  setBoardTone('fixed');
   play('correct');
   setBusy(false);
   showFeedback({ tone: 'fixed', main: res.feedback, explanation: res.explanation, next: true });
@@ -375,6 +389,7 @@ async function giveUp() {
     game.solved = true;
     renderHud();
     game.board.setState(res.board);
+    setBoardTone('fixed');
     setBusy(false);
     showFeedback({
       tone: 'reveal',
@@ -416,9 +431,8 @@ function gameOver() {
 function toggleMute() {
   game.muted = !game.muted;
   const btn = $('btn-mute');
-  btn.textContent = game.muted ? '🔇' : '🔊';
+  $('mute-state').textContent = game.muted ? 'OFF' : 'ON';
   btn.setAttribute('aria-pressed', String(game.muted));
-  btn.setAttribute('aria-label', game.muted ? 'Nyalakan suara' : 'Matikan suara');
   if (game.board) game.board.setMuted(game.muted);
 }
 

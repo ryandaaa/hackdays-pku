@@ -1,4 +1,15 @@
-/* Game UI styles (C). Colours and fonts only via tokens.css variables. */
+/* Game UI styles (C). Colours and fonts only via tokens.css variables.
+ *
+ * Design Read: troubleshooting game for Arduino beginners, bench-service language
+ * (PRD 8), dial ENERGY 2 / RHYTHM 2 / MOTION 2.
+ * Reasons (R-31):
+ * - Dark ground: the page is the same anti-static mat as the 3D scene (--bg), not "dark = tech".
+ * - Identity motif: HUD built like the front panel of bench test gear: stamped wide labels
+ *   (Archivo wide, chosen by D for this) over LCD readouts (--meter-lcd, the multimeter screen).
+ * - One accent: --accent (multimeter yellow) only on the primary action and the difficulty pick.
+ * - Focal point: the 3D board; its frame mirrors the STATUS lamp (fault red / fixed green).
+ * - No drop shadows: panels sit flat on the mat like instrument faces; edges carry the hierarchy.
+ */
 
 *,
 *::before,
@@ -52,7 +63,27 @@ a { color: var(--accent, #f0c02e); }
 }
 .btn--ghost { background: transparent; }
 .btn--big { min-height: 52px; font-size: 1.15rem; padding: 0 32px; }
-.btn--icon { min-width: 44px; padding: 0; font-size: 1.2rem; }
+.btn--switch {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-stretch: var(--display-stretch, 125%);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.switch-state {
+  font-family: var(--font-mono, monospace);
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--meter-lcd, #b4c398);
+  color: var(--meter-ink, #1e2618);
+}
+.btn--switch[aria-pressed="true"] .switch-state {
+  background: var(--serial-bg, #0d1114);
+  color: var(--ink-dim, #9db0be);
+}
 
 /* ---------- Screens ---------- */
 
@@ -71,9 +102,9 @@ a { color: var(--accent, #f0c02e); }
   border-radius: 14px;
   padding: 28px 24px;
   text-align: center;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
 
+h1.logo-wrap { margin: 0; }
 .logo { max-width: 100%; height: auto; max-height: 120px; }
 .logo.img-fallback {
   display: block;
@@ -143,14 +174,41 @@ a { color: var(--accent, #f0c02e); }
 .hud__item { position: relative; display: flex; align-items: center; gap: 6px; }
 .hud__icon { width: 22px; height: 22px; }
 .hud__icon.img-fallback { width: auto; height: auto; }
-.hud__label { color: var(--ink-dim, #9db0be); font-size: 0.85rem; }
+.hud__icon.img-fallback { display: none; }
+/* Stamped panel label: wide caps with light tracking, like printed text on test gear. */
+.hud__label {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-stretch: var(--display-stretch, 125%);
+  font-weight: 700;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim, #9db0be);
+}
+/* LCD readout: same screen colours as the 3D multimeter. */
 .hud__value {
   font-family: var(--font-mono, monospace);
   font-weight: 700;
-  min-width: 2ch;
+  min-width: 4ch;
+  padding: 2px 8px;
+  border-radius: 3px;
+  text-align: right;
+  background: var(--meter-lcd, #b4c398);
+  color: var(--meter-ink, #1e2618);
 }
-.hud__lives { display: flex; gap: 4px; margin-left: auto; }
-.fuse { width: 28px; height: 28px; display: inline-block; text-align: center; }
+/* Fuse holder: three fuses seated in a dark recessed strip. */
+.hud__lives {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--serial-bg, #0d1114);
+  border: 1px solid var(--panel-edge, #2c3a46);
+}
+.fuse { width: 18px; height: 40px; display: inline-block; text-align: center; line-height: 40px; }
+.fuse.img-fallback { color: var(--fixed, #5dfc8a); }
+.fuse--blown.img-fallback { color: var(--fault, #ff5a47); }
 .fuse--blown { opacity: 0.85; }
 .fuse--pop { animation: fuse-pop 0.6s ease-out; }
 @keyframes fuse-pop {
@@ -192,7 +250,19 @@ a { color: var(--accent, #f0c02e); }
     "answer";
 }
 .case-story { grid-area: story; }
-.board-wrap { grid-area: board; position: relative; }
+.board-wrap {
+  grid-area: board;
+  position: relative;
+  border-radius: 14px;
+  padding: 3px;
+  border: 2px solid var(--panel-edge, #2c3a46);
+  transition: border-color 0.4s;
+}
+.board-wrap[data-tone="fault"] { border-color: var(--fault, #ff5a47); }
+.board-wrap[data-tone="fixed"] { border-color: var(--fixed, #5dfc8a); }
+.board-wrap[data-tone="loading"] { border-color: var(--accent, #f0c02e); border-style: dashed; }
+/* Story and code support the board, so they recede slightly. */
+.case-story, .case-code { background: color-mix(in srgb, var(--panel, #1c252d) 80%, transparent); }
 .case-code { grid-area: code; }
 .answer { grid-area: answer; }
 
@@ -219,7 +289,12 @@ a { color: var(--accent, #f0c02e); }
 .tag {
   display: inline-block;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 3px;
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-stretch: var(--display-stretch, 125%);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   background: var(--accent, #f0c02e);
   color: var(--pcb, #16181a);
   font-weight: 700;
@@ -260,7 +335,7 @@ a { color: var(--accent, #f0c02e); }
   transform: translateX(-50%);
   margin: 0;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--panel, #1c252d);
   color: var(--accent, #f0c02e);
   font-weight: 700;
@@ -289,7 +364,6 @@ a { color: var(--accent, #f0c02e); }
   padding-right: 12px;
   text-align: right;
   color: var(--ink-dim, #9db0be);
-  opacity: 0.6;
   user-select: none;
 }
 .lc { white-space: pre; padding-right: 12px; }
@@ -335,6 +409,19 @@ a { color: var(--accent, #f0c02e); }
   background: var(--serial-bg, #0d1114);
 }
 .feedback p { margin: 0 0 8px; }
+.fb-main { display: flex; align-items: baseline; gap: 10px; }
+/* Small lamp that repeats the STATUS lamp colour next to the verdict. */
+.lamp {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--panel-edge, #2c3a46);
+}
+.feedback--fixed .lamp { background: var(--fixed, #5dfc8a); box-shadow: 0 0 8px var(--fixed, #5dfc8a); }
+.feedback--fault .lamp,
+.feedback--error .lamp { background: var(--fault, #ff5a47); box-shadow: 0 0 8px var(--fault, #ff5a47); }
+.feedback--reveal .lamp { background: var(--accent, #f0c02e); }
 .feedback .btn { margin-top: 4px; }
 .feedback--fixed { border-left-color: var(--fixed, #5dfc8a); }
 .feedback--fixed .fb-main { color: var(--fixed, #5dfc8a); font-weight: 700; }

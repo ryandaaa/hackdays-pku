@@ -20,7 +20,7 @@
   <!-- Start screen -->
   <section id="screen-start" class="screen screen--center">
     <div class="card start-card">
-      <img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" data-fallback="🔧 Fix the Circuit!">
+      <h1 class="logo-wrap"><img src="assets/logo.svg" alt="Fix the Circuit!" class="logo" width="320" height="96" data-fallback="Fix the Circuit!"></h1>
       <p class="lead">Jadi teknisi: baca cerita pelanggan, cari bug di kode Arduino, lalu ketik solusinya.</p>
       <div id="server-banner" class="banner" hidden>
         Server belum jalan. Coba mode latihan: <a href="?mock=1">buka dengan ?mock=1</a>
@@ -40,33 +40,33 @@
   <section id="screen-game" class="screen" hidden>
     <header class="hud">
       <div class="hud__item" title="Skor">
-        <img src="assets/icons/score.svg" alt="" class="hud__icon" data-fallback="⭐">
+        <img src="assets/icons/score.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
         <span class="hud__label">Skor</span>
         <span id="hud-score" class="hud__value">0</span>
         <span id="score-float" class="score-float" aria-hidden="true"></span>
       </div>
       <div class="hud__item" title="Streak">
-        <img src="assets/icons/streak.svg" alt="" class="hud__icon" data-fallback="🔥">
+        <img src="assets/icons/streak.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
         <span class="hud__label">Streak</span>
         <span id="hud-streak" class="hud__value">0</span>
       </div>
       <div class="hud__item" title="Ronde">
-        <img src="assets/icons/round.svg" alt="" class="hud__icon" data-fallback="🔁">
+        <img src="assets/icons/round.svg" alt="" class="hud__icon" width="20" height="20" data-fallback="">
         <span class="hud__label">Ronde</span>
         <span id="hud-round" class="hud__value">1</span>
       </div>
       <div id="hud-lives" class="hud__lives" aria-label="Nyawa"></div>
-      <button id="btn-mute" class="btn btn--icon" aria-pressed="false" aria-label="Matikan suara">🔊</button>
+      <button id="btn-mute" class="btn btn--switch" aria-pressed="false">Suara <span id="mute-state" class="switch-state">ON</span></button>
     </header>
 
     <main class="layout">
       <article class="case-story panel">
         <p class="case-meta"><span id="case-difficulty" class="tag"></span> <span id="case-source" class="dim"></span></p>
-        <h1 id="case-title" class="case-title">…</h1>
+        <h2 id="case-title" class="case-title">…</h2>
         <p id="case-story" class="story"></p>
       </article>
 
-      <div class="board-wrap">
+      <div id="board-wrap" class="board-wrap" data-tone="loading">
         <div id="board-root"></div>
         <p id="loading-msg" class="loading-msg" hidden>Pelanggan berikutnya datang…</p>
       </div>
@@ -89,7 +89,7 @@
           </div>
         </form>
         <div id="feedback" class="feedback" aria-live="polite" hidden>
-          <p id="fb-main" class="fb-main"></p>
+          <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>
           <p id="fb-hint" class="fb-hint" hidden></p>
           <p id="fb-solution" class="fb-solution" hidden></p>
           <p id="fb-explanation" class="fb-explanation" hidden></p>
@@ -103,7 +103,7 @@
   <!-- Game over -->
   <section id="screen-over" class="screen screen--center" hidden>
     <div class="card">
-      <h1 class="over-title">Game Over</h1>
+      <h2 class="over-title">Game Over</h2>
       <p class="dim">Semua sekring putus. Bengkel tutup dulu.</p>
       <dl class="stats">
         <div><dt>Skor akhir</dt><dd id="over-score">0</dd></div>
