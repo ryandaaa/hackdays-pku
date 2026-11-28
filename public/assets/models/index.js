@@ -105,7 +105,12 @@ function shadows(group, { cast = true, receive = true } = {}) {
 }
 
 // Meshes board.js looks up or animates by name; everything else may be merged.
-const KEEP_SEPARATE = new Set(["status_led", "lens", "body", "cap", "knob", "dome", "lcd_screen"]);
+const KEEP_SEPARATE = new Set(["status_led", "lens", "body", "cap", "knob", "dome", "lcd_screen", "horn", "blades"]);
+
+function insideKept(o, root) {
+  for (let p = o; p && p !== root; p = p.parent) if (KEEP_SEPARATE.has(p.name)) return true;
+  return false;
+}
 
 // Merge static meshes that share a material into one mesh each, so a model costs a
 // handful of draw calls instead of dozens (the dev board went from 74 to ~12).
@@ -114,7 +119,7 @@ function mergeStatic(root) {
   const toRoot = root.matrixWorld.clone().invert();
   const buckets = new Map();
   root.traverse((o) => {
-    if (!o.isMesh || KEEP_SEPARATE.has(o.name) || Array.isArray(o.material)) return;
+    if (!o.isMesh || insideKept(o, root) || Array.isArray(o.material)) return;
     if (!buckets.has(o.material)) buckets.set(o.material, []);
     buckets.get(o.material).push(o);
   });
@@ -475,6 +480,106 @@ export function createSensor(type = "LDR") {
   g.name = `sensor_${SENSOR_BUILDERS[key] ? key.toLowerCase() : "ldr"}`;
   build(g);
   g.add(marker("anchor_leg", 0, 0.05, 0));
+  return finalize(g);
+}
+
+// ---------- servo (SG90) ----------
+
+export function createServo() {
+  const g = new THREE.Group();
+  g.name = "servo";
+  const bodyMat = std(0x1f4fa8, { roughness: 0.35, transparent: true, opacity: 0.9 });
+  const white = std(0xf1f1ec, { roughness: 0.55 });
+
+  // Case, mounting ears with screw holes, gear tower and output spline.
+  g.add(boxAt(2.3, 2.2, 1.2, bodyMat, { radius: 0.06 }));
+  g.add(boxAt(3.2, 0.22, 1.2, bodyMat, { y: 1.5, radius: 0.04 }));
+  const holeMat = std(0x0b1220, { roughness: 1 });
+  for (const x of [-1.38, 1.38]) g.add(cylAt(0.1, 0.1, 0.24, holeMat, { x, y: 1.5, seg: 10 }));
+  g.add(cylAt(0.62, 0.62, 0.3, bodyMat, { x: 0.5, y: 2.2, seg: 24 }));
+  g.add(cylAt(0.32, 0.32, 0.18, bodyMat, { x: -0.25, y: 2.2, seg: 16 }));
+  g.add(cylAt(0.2, 0.2, 0.28, white, { x: 0.5, y: 2.5, seg: 14 }));
+
+  // Horn: pivot on the spline, angle 0 points along +X (board.js rotates it about Y).
+  const horn = new THREE.Group();
+  horn.name = "horn";
+  horn.position.set(0.5, 2.78, 0);
+  horn.add(cylAt(0.32, 0.32, 0.14, white, { seg: 18 }));
+  horn.add(boxAt(1.75, 0.12, 0.42, white, { x: 0.78, radius: 0.05 }));
+  const hornHoleMat = std(0xb9bcc0, { roughness: 0.8 });
+  for (let i = 0; i < 4; i++) horn.add(cylAt(0.05, 0.05, 0.13, hornHoleMat, { x: 0.55 + i * 0.32, y: 0.005, seg: 8 }));
+  g.add(horn);
+
+  // Three-wire lead (brown GND, red 5V, orange signal) leaving the -X side.
+  const leadColors = [0x6b3e1f, 0xc8322b, 0xe8892b];
+  leadColors.forEach((color, i) => {
+    const z = (i - 1) * 0.09;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.1, 0.45, z),
+      new THREE.Vector3(-1.6, 0.35, z),
+      new THREE.Vector3(-2.1, 0.08, z + 0.15),
+      new THREE.Vector3(-2.5, 0.05, z + 0.3),
+    ]);
+    g.add(mesh(new THREE.TubeGeometry(curve, 10, 0.045, 6), std(color, { roughness: 0.6 })));
+  });
+  g.add(boxAt(0.32, 0.16, 0.36, std(0x151515, { roughness: 0.6 }), { x: -2.6, y: 0, z: 0.3 }));
+  g.add(marker("anchor_leg", -2.6, 0.1, 0.3));
+  return finalize(g);
+}
+
+// ---------- fan (DC motor + driver module) ----------
+
+export function createFan() {
+  const g = new THREE.Group();
+  g.name = "fan";
+  const dark = std(0x24282c, { roughness: 0.7 });
+  const metal = std(0xa9aeb4, { roughness: 0.35, metalness: 0.85 });
+  const blade = std(new THREE.Color(readToken("--accent")), { roughness: 0.55 });
+
+  // Stand and DC motor (type 130) facing +Z.
+  g.add(boxAt(2.4, 0.3, 1.8, dark, { radius: 0.08 }));
+  g.add(boxAt(0.35, 2.1, 0.5, dark, { y: 0.3, z: -0.2, radius: 0.05 }));
+  const motor = mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.5, 22), metal);
+  motor.rotation.x = Math.PI / 2;
+  motor.position.set(0, 2.55, -0.1);
+  g.add(motor);
+  const shaft = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 8), metal);
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.set(0, 2.55, 0.8);
+  g.add(shaft);
+
+  // Blades: spin about their local Z (board.js animates rotation.z).
+  const blades = new THREE.Group();
+  blades.name = "blades";
+  blades.position.set(0, 2.55, 0.98);
+  const hub = mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.26, 16), blade);
+  hub.rotation.x = Math.PI / 2;
+  blades.add(hub);
+  for (let i = 0; i < 3; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.z = (i / 3) * Math.PI * 2;
+    const b = mesh(new RoundedBoxGeometry(0.7, 1.9, 0.06, 2, 0.03), blade);
+    b.position.y = 1.1;
+    b.rotation.y = 0.35; // pitch
+    arm.add(b);
+    blades.add(arm);
+  }
+  g.add(blades);
+
+  // Driver module on the desk in front, with motor leads.
+  g.add(boxAt(1.6, 0.12, 1.2, std(0xa3262b, { roughness: 0.7 }), { y: 0, z: 1.9, radius: 0.03 }));
+  g.add(boxAt(0.55, 0.12, 0.45, std(0x111111, { roughness: 0.5 }), { y: 0.12, z: 1.85 }));
+  g.add(boxAt(0.7, 0.35, 0.22, std(0x1a1a1a, { roughness: 0.6 }), { x: -0.35, y: 0.12, z: 2.4 }));
+  for (const [x, color] of [[0.25, 0xc8322b], [0.4, 0x151515]]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x - 0.1, 2.2, -0.5),
+      new THREE.Vector3(x, 1.0, -0.6),
+      new THREE.Vector3(x + 0.2, 0.15, 0.9),
+      new THREE.Vector3(x + 0.1, 0.15, 1.5),
+    ]);
+    g.add(mesh(new THREE.TubeGeometry(curve, 12, 0.04, 6), std(color, { roughness: 0.6 })));
+  }
+  g.add(marker("anchor_leg", -0.35, 0.3, 2.45));
   return finalize(g);
 }
 
