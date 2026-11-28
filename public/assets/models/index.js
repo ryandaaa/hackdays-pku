@@ -3,6 +3,7 @@
 // Every call builds fresh geometries and materials so callers can tint one instance safely.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { getPalette, readToken } from "./palette.js";
 
 const PITCH = 0.254; // 0.1 inch header pitch
@@ -101,6 +102,47 @@ function shadows(group, { cast = true, receive = true } = {}) {
     }
   });
   return group;
+}
+
+// Meshes board.js looks up or animates by name; everything else may be merged.
+const KEEP_SEPARATE = new Set(["status_led", "lens", "body", "cap", "knob", "dome", "lcd_screen"]);
+
+// Merge static meshes that share a material into one mesh each, so a model costs a
+// handful of draw calls instead of dozens (the dev board went from 74 to ~12).
+function mergeStatic(root) {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const buckets = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || KEEP_SEPARATE.has(o.name) || Array.isArray(o.material)) return;
+    if (!buckets.has(o.material)) buckets.set(o.material, []);
+    buckets.get(o.material).push(o);
+  });
+  for (const [material, meshes] of buckets) {
+    if (meshes.length < 2) continue;
+    let geos = meshes.map((m) => {
+      const g = m.geometry.clone();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld));
+      for (const name of Object.keys(g.attributes)) {
+        if (!["position", "normal", "uv"].includes(name)) g.deleteAttribute(name);
+      }
+      return g;
+    });
+    if (!geos.every((g) => g.index)) geos = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    for (const m of meshes) {
+      m.parent.remove(m);
+      m.geometry.dispose();
+    }
+    root.add(mesh(merged, material, `merged_${meshes[0].name || "static"}`));
+  }
+  return root;
+}
+
+function finalize(group) {
+  return shadows(mergeStatic(group));
 }
 
 function hex(color) {
@@ -211,7 +253,7 @@ export function createDevBoard() {
   });
   if (silk) g.add(decal(BOARD_W, BOARD_D, silk, { y: PCB_T + 0.003, name: "silkscreen" }));
 
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- breadboard ----------
@@ -264,7 +306,7 @@ export function createBreadboard() {
   if (tex) g.add(decal(W, D, tex, { y: H + 0.003, name: "breadboard_top" }));
 
   [-2.7, -0.9, 0.9, 2.7].forEach((x, i) => g.add(marker(`slot_${i}`, x, H, 0)));
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- LED ----------
@@ -298,7 +340,7 @@ export function createLed(color = "red") {
   g.add(lens);
 
   g.add(marker("anchor_leg", 0, 0.05, 0));
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- buzzer ----------
@@ -315,7 +357,7 @@ export function createBuzzer() {
   g.add(boxAt(0.2, 0.01, 0.04, plusMat, { x: 0.32, y: 1.1, z: 0 }));
   g.add(boxAt(0.04, 0.01, 0.2, plusMat, { x: 0.32, y: 1.1, z: 0 }));
   g.add(marker("anchor_leg", 0, 0.05, 0));
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- sensors ----------
@@ -415,7 +457,7 @@ export function createSensor(type = "LDR") {
   g.name = `sensor_${SENSOR_BUILDERS[key] ? key.toLowerCase() : "ldr"}`;
   build(g);
   g.add(marker("anchor_leg", 0, 0.05, 0));
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- multimeter ----------
@@ -498,7 +540,7 @@ export function createMultimeter() {
   // Stand behind so it does not look like it floats.
   g.add(boxAt(W - 1.5, 1.5, 0.4, std(PART.rubberDark, { roughness: 0.9 }), { z: -D / 2 + 1.2 }));
 
-  return shadows(g);
+  return finalize(g);
 }
 
 // ---------- desk mat ----------
