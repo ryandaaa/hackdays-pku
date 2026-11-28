@@ -526,3 +526,53 @@ h1.logo-wrap { margin: 0; }
 
 .wiring .answer-buttons .btn { white-space: nowrap; }
 .wiring .answer-buttons { flex-wrap: wrap; }
+
+/* ---------- Learning hints (PRD 13.4) ----------
+ * Reasons (R-31):
+ * - Hint lines reuse --accent, the colour already used for "look here" (pin highlight, loading frame).
+ * - Level 3 is confirmed inline next to the button instead of window.confirm(): the cost is read
+ *   where the choice is made, and Ya/Batal stay in the keyboard order of the panel.
+ * - Cards sit in the panel, not a modal, so the code and the board stay visible while reading.
+ */
+.code-line--hint { background: color-mix(in srgb, var(--accent, #f0c02e) 30%, transparent); }
+.code-line--hint .ln { color: var(--accent, #f0c02e); font-weight: 700; }
+
+.hint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.hint-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent, #f0c02e);
+  font-weight: 700;
+}
+.hint-confirm[hidden] { display: none; }
+
+.hint-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border-left: 3px solid var(--accent, #f0c02e);
+  background: var(--serial-bg, #0d1114);
+}
+.hint-msg { margin: 0 0 8px; }
+.hint-cards { display: grid; gap: 8px; }
+.hint-card {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-edge, #2c3a46);
+  background: var(--panel, #1c252d);
+}
+.hint-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hint-card h3 { margin: 0; font-size: 1rem; }
+.hint-card p { margin: 6px 0 0; }
+.hint-card-tip { color: var(--ink-dim, #9db0be); }
+.hint-card-close { min-height: 44px; }
+.hint-note { margin: 4px 0 0; color: var(--ink-dim, #9db0be); font-style: italic; }
+.hint-penalty { margin: 8px 0 0; color: var(--fault, #ff5a47); font-weight: 700; }

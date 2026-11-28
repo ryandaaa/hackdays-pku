@@ -109,6 +109,19 @@
               <button type="button" id="btn-test" class="btn btn--primary">Tes Alat</button>
             </div>
           </div>
+          <div class="hint-row">
+            <button type="button" id="btn-hint" class="btn btn--ghost">Bantu aku (petunjuk)</button>
+            <span id="hint-confirm" class="hint-confirm" hidden>
+              <span>Skor kasus ini jadi setengah. Lanjut?</span>
+              <button type="button" id="btn-hint-yes" class="btn btn--ghost">Ya, tunjukkan</button>
+              <button type="button" id="btn-hint-no" class="btn btn--ghost">Batal</button>
+            </span>
+          </div>
+          <div id="hint-panel" class="hint-panel" aria-live="polite" hidden>
+            <p id="hint-msg" class="hint-msg"></p>
+            <div id="hint-cards" class="hint-cards"></div>
+            <p id="hint-penalty" class="hint-penalty" hidden>Skor kasus ini dipotong 50%</p>
+          </div>
         </div>
         <div id="feedback" class="feedback" aria-live="polite" hidden>
           <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>

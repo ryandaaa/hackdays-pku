@@ -200,13 +200,104 @@ const WIRING_CASES = [
   },
 ];
 
+// Code line (1-based) that declares each component's pin, used by the level 1 hint.
+const LINES_2_0 = {
+  'Lampu Belajar Diam Saja': { led_red: [1] },
+  'Lampu Teras Tidak Kenal Malam': { led_green: [1], sensor: [2] },
+  'Alarm Gudang Salah Teriak': { sensor: [1], led_red: [2], led_green: [3], buzzer: [4] },
+};
+for (const c of WIRING_CASES) c.lines = LINES_2_0[c.title] || {};
+
+// ---------- 3.0 cases: servo and fan (PRD 13) ----------
+// Listed first so they are picked before the 2.0 cases of the same difficulty.
+
+const NO_PARTS = { led_red: null, led_green: null, buzzer: null, sensor: null, servo: null, fan: null };
+
+WIRING_CASES.unshift(
+  {
+    kind: 'wiring',
+    difficulty: 'medium',
+    title: 'Palang Parkir Kos Bu Lastri',
+    story: 'Bu Lastri pasang palang parkir otomatis di kos. Tombol satpam sudah ditekan, tapi palangnya diam di posisi tutup.',
+    code: '#include <Servo.h>\n\nServo palang;\nconst int PIN_PALANG = 9;\nconst int TOMBOL = 2;\n\nvoid setup() {\n  palang.attach(PIN_PALANG);\n  pinMode(TOMBOL, INPUT_PULLUP);\n}\n\nvoid loop() {\n  if (digitalRead(TOMBOL) == LOW) {\n    palang.write(90);\n  } else {\n    palang.write(0);\n  }\n}',
+    hints: ['Servo dikendalikan dengan sinyal pulsa. Cek pin yang dipakai palang.attach().', 'Kode memakai pin 9 (bertanda ~). Kabel servo ada di pin 7.'],
+    solution: 'Pindahkan kabel servo dari pin 7 ke pin ~9.',
+    explanation: 'palang.attach(PIN_PALANG) mengirim pulsa ke pin 9. Kabel servo di pin 7 tidak menerima pulsa itu, jadi palang tidak pernah bergerak walau tombol ditekan.',
+    lines: { servo: [4], sensor: [5] },
+    board_fault: {
+      status: 'fault',
+      wiring: { ...NO_PARTS, sensor: '2', servo: '7' },
+      led_polarity: { ...NORMAL },
+      leds: { red: 'off', green: 'off' },
+      buzzer: 'off',
+      sensor: { type: 'BUTTON', label: 'Tombol', value: 1, unit: '' },
+      servo: { angle: 0 },
+      fan: 'off',
+      roles: { servo: 'Palang parkir', sensor: 'Tombol satpam' },
+      serial: [],
+      fault_pins: ['7'],
+    },
+    board_fixed: {
+      status: 'fixed',
+      wiring: { ...NO_PARTS, sensor: '2', servo: '9' },
+      led_polarity: { ...NORMAL },
+      leds: { red: 'off', green: 'off' },
+      buzzer: 'off',
+      sensor: { type: 'BUTTON', label: 'Tombol', value: 1, unit: '' },
+      servo: { angle: 90 },
+      fan: 'off',
+      roles: { servo: 'Palang parkir', sensor: 'Tombol satpam' },
+      serial: [],
+      fault_pins: [],
+    },
+  },
+  {
+    kind: 'wiring',
+    difficulty: 'hard',
+    title: 'Kipas Kandang Pak Karim Diam',
+    story: 'Pak Karim pasang kipas exhaust otomatis di kandang ayam. Siang ini panasnya 33 derajat, tapi kipas diam dan serial cuma menulis 0.00.',
+    code: 'const int KIPAS = 5;\nconst int SUHU = A1;\n\nvoid setup() {\n  pinMode(KIPAS, OUTPUT);\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  float c = analogRead(SUHU) * 0.488;\n  Serial.println(c);\n  if (c > 30) {\n    analogWrite(KIPAS, 255);\n  } else if (c > 27) {\n    analogWrite(KIPAS, 120);\n  } else {\n    analogWrite(KIPAS, 0);\n  }\n  delay(500);\n}',
+    hints: ['Ada dua kabel yang tidak sesuai baris const di atas kode.', 'Kipas diatur kecepatannya lewat pin ~5, dan suhu dibaca dari A1.'],
+    solution: 'Pindahkan kipas dari pin 4 ke pin ~5, dan sensor suhu dari pin 7 ke A1.',
+    explanation: 'analogWrite(KIPAS, …) mengatur kecepatan lewat PWM di pin 5, jadi kipas di pin 4 tidak menerima apa-apa. Sensor suhu juga harus di A1 karena kode memakai analogRead(SUHU); di pin 7 nilainya 0, sehingga suhu terbaca 0.00.',
+    lines: { fan: [1], sensor: [2] },
+    board_fault: {
+      status: 'fault',
+      wiring: { ...NO_PARTS, sensor: '7', fan: '4' },
+      led_polarity: { ...NORMAL },
+      leds: { red: 'off', green: 'off' },
+      buzzer: 'off',
+      sensor: { type: 'TEMP', label: 'Suhu', value: 33, unit: '°C' },
+      servo: null,
+      fan: 'off',
+      roles: { fan: 'Kipas kandang', sensor: 'Suhu kandang' },
+      serial: ['0.00', '0.00', '0.00'],
+      fault_pins: ['4', '7'],
+    },
+    board_fixed: {
+      status: 'fixed',
+      wiring: { ...NO_PARTS, sensor: 'A1', fan: '5' },
+      led_polarity: { ...NORMAL },
+      leds: { red: 'off', green: 'off' },
+      buzzer: 'off',
+      sensor: { type: 'TEMP', label: 'Suhu', value: 33, unit: '°C' },
+      servo: null,
+      fan: 'fast',
+      roles: { fan: 'Kipas kandang', sensor: 'Suhu kandang' },
+      serial: ['33.20', '33.35', '33.10'],
+      fault_pins: [],
+    },
+  },
+);
+
 const TEXT_MODE = new URLSearchParams(location.search).get('mode') === 'text';
 
 export function getCase({ difficulty, previous_titles = [] }) {
   const id = `m_${++counter}`;
   if (!TEXT_MODE) {
-    const src = WIRING_CASES.find((c) => c.difficulty === difficulty) || WIRING_CASES[0];
-    store.set(id, src);
+    const same = WIRING_CASES.filter((c) => c.difficulty === difficulty);
+    const src = same.find((c) => !previous_titles.includes(c.title)) || same[0] || WIRING_CASES[0];
+    store.set(id, { ...src, hintMax: 0 }); // per-case copy: remembers the highest hint level used
     return {
       id,
       kind: 'wiring',
@@ -239,6 +330,70 @@ function badRequest(message) {
   throw err;
 }
 
+// ---------- Mock hints (PRD 13.4) ----------
+
+const SENSOR_CARD = { LDR: 'LDR', POT: 'POT', TEMP: 'TEMP', BUTTON: 'BUTTON', PIR: 'PIR' };
+const ANALOG_TYPES = new Set(['LDR', 'POT', 'TEMP']);
+
+// Components still wrong in the player's circuit (or in the broken one when none is sent).
+function wrongParts(c, wiring, polarity) {
+  const want = c.board_fixed;
+  const have = wiring || c.board_fault.wiring;
+  const pol = polarity || c.board_fault.led_polarity || NORMAL;
+  const out = [];
+  for (const k of Object.keys(want.wiring)) {
+    if (want.wiring[k] === null) continue;
+    if (have[k] !== want.wiring[k]) out.push({ component: k, pin: want.wiring[k] });
+    else if (k.startsWith('led_')) {
+      const color = k.slice(4);
+      if ((pol[color] || 'normal') !== want.led_polarity[color]) out.push({ component: k, polarity: want.led_polarity[color] });
+    }
+  }
+  return out;
+}
+
+function cardsFor(c, parts) {
+  const keys = [];
+  const add = (k) => !keys.includes(k) && keys.push(k);
+  for (const p of parts) {
+    if (p.component.startsWith('led_')) add('LED');
+    if (p.polarity) add('POLARITY');
+    if (p.component === 'buzzer') add('BUZZER');
+    if (p.component === 'servo') { add('SERVO'); add('PWM'); }
+    if (p.component === 'fan') { add('FAN'); add('PWM'); }
+    if (p.component === 'sensor') {
+      const type = c.board_fixed.sensor?.type;
+      if (SENSOR_CARD[type]) add(SENSOR_CARD[type]);
+      if (ANALOG_TYPES.has(type)) add('ANALOG');
+    }
+  }
+  return keys;
+}
+
+export function hint({ case_id, level, wiring, led_polarity }) {
+  const c = store.get(case_id);
+  if (!c) notFound();
+  if (c.kind !== 'wiring') badRequest('Bantuan hanya untuk kasus rakit.');
+  const parts = wrongParts(c, wiring, led_polarity);
+  const components = parts.map((p) => p.component);
+  c.hintMax = Math.max(c.hintMax || 0, level);
+  if (level === 1) {
+    const lines = [...new Set(components.flatMap((k) => (c.lines && c.lines[k]) || []))];
+    return { level: 1, components, lines };
+  }
+  if (level === 2) {
+    return {
+      level: 2,
+      components,
+      cards: cardsFor(c, parts),
+      note: components.length ? `Di kasus ini, baris const di atas kode adalah daftar pin yang harus kamu ikuti.` : null,
+    };
+  }
+  const first = parts[0] || null;
+  const ghost = first ? (first.polarity ? { component: first.component, polarity: first.polarity } : { component: first.component, pin: first.pin }) : null;
+  return { level: 3, ghost, penalty: 0.5 };
+}
+
 function evaluateWiring(c, { wiring, led_polarity = {}, attempt }) {
   const want = c.board_fixed;
   const used = Object.keys(want.wiring).filter((k) => want.wiring[k] !== null);
@@ -263,9 +418,11 @@ function evaluateWiring(c, { wiring, led_polarity = {}, attempt }) {
   const progress = { correct, total };
 
   if (correct === total) {
+    const base = SCORE[c.difficulty] || 100;
     return {
       is_correct: true,
-      score_delta: SCORE[c.difficulty] || 100,
+      // PRD 13.4: level 3 hint used on this case -> half score.
+      score_delta: c.hintMax >= 3 ? Math.round(base * 0.5) : base,
       feedback: 'Alat menyala sesuai kode. ' + c.solution,
       hint: null,
       explanation: c.explanation,
