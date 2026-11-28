@@ -66,6 +66,15 @@ export async function evaluate({ caseId, attempt, answer, wiring, ledPolarity })
   return request('POST', '/api/evaluate', body);
 }
 
+// Learning hints for wiring cases (PRD 13.4). Sends the player's current circuit when known.
+export async function hint({ caseId, level, wiring, ledPolarity }) {
+  const body = { case_id: caseId, level };
+  if (wiring) body.wiring = wiring;
+  if (ledPolarity) body.led_polarity = ledPolarity;
+  if (IS_MOCK) return viaMock(mock.hint, body);
+  return request('POST', '/api/hint', body);
+}
+
 export async function reveal({ caseId }) {
   const body = { case_id: caseId };
   if (IS_MOCK) return viaMock(mock.reveal, body);

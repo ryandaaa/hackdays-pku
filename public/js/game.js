@@ -1,6 +1,6 @@
 // Game state + screen flow for Fix the Circuit! (PRD 2, 6).
 
-import { getHealth, getCase, evaluate, reveal, IS_MOCK } from './api.js';
+import { getHealth, getCase, evaluate, reveal, hint, IS_MOCK } from './api.js';
 
 const MAX_LIVES = 3;
 const MAX_ANSWER = 300;
@@ -27,6 +27,9 @@ const game = {
   edit: null, // player's current circuit { wiring, led_polarity }
   dirty: false,
   faultPins: [],
+  // Learning hints (PRD 13.4)
+  hintLevel: 1, // level the "Bantu aku" button asks for next
+  usedGhost: false, // level 3 used on this case: server halves score_delta
 };
 
 const $ = (id) => document.getElementById(id);
@@ -192,9 +195,9 @@ function renderHud() {
   $('hud-round').textContent = game.round;
 }
 
-function floatScore(points) {
+function floatScore(points, suffix = '') {
   const el = $('score-float');
-  el.textContent = `+${points}`;
+  el.textContent = `+${points}${suffix}`;
   el.classList.remove('score-float--go');
   void el.offsetWidth; // restart animation
   el.classList.add('score-float--go');
@@ -219,14 +222,19 @@ function setBusy(busy) {
 // ---------- Wiring mode (PRD 12) ----------
 
 const PINS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'];
-const COMP_ORDER = ['led_red', 'led_green', 'buzzer', 'sensor'];
+const COMP_ORDER = ['led_red', 'led_green', 'buzzer', 'sensor', 'servo', 'fan'];
+const PWM_PINS = new Set(['3', '5', '6', '9', '10', '11']);
+const EMPTY_WIRING = { led_red: null, led_green: null, buzzer: null, sensor: null, servo: null, fan: null };
 // Identifier patterns used to find a component's pin declaration in the case code.
 const COMP_NAMES = {
   led_red: /(RED|MERAH)/i,
   led_green: /(GREEN|HIJAU)/i,
   buzzer: /(BUZ|BEL|ALARM|SPEAKER)/i,
   sensor: /(LDR|POT|TEMP|SUHU|SENSOR|BTN|BUTTON|TOMBOL|PIR|CAHAYA|PINTU)/i,
+  servo: /(SERVO|PALANG|GERBANG|PINTU_?SERVO)/i,
+  fan: /(FAN|KIPAS|MOTOR)/i,
 };
+const pinLabel = (p) => (PWM_PINS.has(p) ? `~${p}` : p);
 const DECL_RE = /^\s*(?:const\s+)?(?:int|byte|#define)\s+([A-Za-z_]\w*)\s*=?\s*(A[0-5]|\d{1,2})\s*;?/;
 
 const isWiring = () => game.currentCase?.kind === 'wiring';
@@ -241,17 +249,27 @@ function boardCall(name, ...args) {
 
 function editFromBoard(b) {
   return {
-    wiring: { ...b.wiring },
+    // Always all six keys (PRD 13.1); old cases without servo/fan count as null.
+    wiring: { ...EMPTY_WIRING, ...b.wiring },
     led_polarity: { red: 'normal', green: 'normal', ...(b.led_polarity || {}) },
   };
 }
 
-function compLabel(k) {
+function compBaseLabel(k) {
   if (k === 'led_red') return 'LED merah';
   if (k === 'led_green') return 'LED hijau';
   if (k === 'buzzer') return 'Buzzer';
+  if (k === 'servo') return 'Servo';
+  if (k === 'fan') return 'Kipas';
   const s = game.currentCase?.board?.sensor;
   return s ? `Sensor ${s.label || s.type}` : 'Sensor';
+}
+
+// "Servo · Palang parkir" when the case gives a role (PRD 13.2).
+function compLabel(k) {
+  const role = game.currentCase?.board?.roles?.[k];
+  if (!role) return compBaseLabel(k);
+  return `${k === 'sensor' ? 'Sensor' : compBaseLabel(k)} · ${role}`; // role already names the sensor
 }
 
 function usedComps() {
@@ -264,6 +282,10 @@ function syncWiringLock() {
   $('btn-test').disabled = locked || !game.dirty;
   $('btn-reset').disabled = locked || !game.dirty;
   $('btn-giveup-wiring').disabled = locked;
+  $('btn-hint').disabled = locked;
+  $('btn-hint-yes').disabled = locked;
+  $('btn-hint-no').disabled = locked;
+  if (locked && game.solved) $('hint-confirm').hidden = true;
   $('wiring-fields').querySelectorAll('select, button').forEach((el) => (el.disabled = locked));
   $('wiring-note').textContent = locked ? '' : game.dirty ? 'Siap dites' : 'Ubah rangkaian dulu';
   boardCall('setEditable', !locked);
@@ -280,8 +302,10 @@ function startWiring(c) {
   game.edit = cloneEdit(game.base);
   game.dirty = false;
   game.faultPins = [];
+  game.usedGhost = false;
   $('wiring-progress').textContent = '-';
   buildFields();
+  clearHints();
 }
 
 function buildFields() {
@@ -298,7 +322,7 @@ function buildFields() {
 
     const select = document.createElement('select');
     select.id = `pin-${k}`;
-    for (const p of PINS) select.add(new Option(`pin ${p}`, p));
+    for (const p of PINS) select.add(new Option(`pin ${pinLabel(p)}`, p));
     select.addEventListener('change', () => {
       game.edit.wiring[k] = select.value;
       applyFieldEdit();
@@ -379,7 +403,157 @@ function resetWiring() {
   boardCall('resetEdit');
   game.edit = cloneEdit(game.base);
   game.dirty = false;
+  clearHints();
   updateFields();
+}
+
+// ---------- Learning hints (PRD 13.4) ----------
+
+const HINT_LABELS = {
+  1: 'Bantu aku (petunjuk)',
+  2: 'Pelajari komponennya',
+  3: 'Tunjukkan caranya (skor −50%)',
+};
+let cardsModule; // lazy import of D's assets/cards.js; null when it does not exist yet
+
+async function loadCards() {
+  if (cardsModule === undefined) {
+    cardsModule = await import('../assets/cards.js').catch(() => null);
+  }
+  return cardsModule?.CARDS || null;
+}
+
+function updateHintButton() {
+  $('btn-hint').textContent = HINT_LABELS[game.hintLevel];
+}
+
+// Clears highlights, cards and the level. The 50% penalty note stays if the ghost was used,
+// because the server keeps that penalty for this case.
+function clearHints() {
+  game.hintLevel = 1;
+  document.querySelectorAll('#case-code .code-line--hint').forEach((l) => l.classList.remove('code-line--hint'));
+  boardCall('clearHighlight');
+  boardCall('clearGhost');
+  $('hint-msg').textContent = '';
+  $('hint-cards').innerHTML = '';
+  $('hint-confirm').hidden = true;
+  $('hint-penalty').hidden = !game.usedGhost;
+  $('hint-panel').hidden = !game.usedGhost;
+  updateHintButton();
+}
+
+function markHintLines(lines = []) {
+  const els = [...document.querySelectorAll('#case-code .code-line')];
+  els.forEach((l) => l.classList.remove('code-line--hint'));
+  for (const n of lines) els[n - 1]?.classList.add('code-line--hint');
+  els[(lines[0] || 0) - 1]?.scrollIntoView({ block: 'nearest' });
+}
+
+function namesOf(components = []) {
+  return components.map((k) => compLabel(k)).join(', ');
+}
+
+async function renderCards(keys = [], note) {
+  const wrap = $('hint-cards');
+  wrap.innerHTML = '';
+  const cards = await loadCards();
+  for (const key of keys) {
+    const data = cards?.[key];
+    const card = document.createElement('article');
+    card.className = 'hint-card';
+    const head = document.createElement('div');
+    head.className = 'hint-card-head';
+    const title = document.createElement('h3');
+    title.textContent = data?.title || key;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn btn--ghost hint-card-close';
+    close.textContent = 'Tutup';
+    close.setAttribute('aria-label', `Tutup kartu ${data?.title || key}`);
+    close.addEventListener('click', () => {
+      card.remove();
+      $('btn-hint').focus();
+    });
+    head.append(title, close);
+    card.append(head);
+    if (data?.body) {
+      const body = document.createElement('p');
+      body.textContent = data.body;
+      card.append(body);
+    }
+    if (data?.tip) {
+      const tip = document.createElement('p');
+      tip.className = 'hint-card-tip';
+      tip.textContent = `Tips: ${data.tip}`;
+      card.append(tip);
+    }
+    wrap.append(card);
+  }
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'hint-note';
+    p.textContent = note;
+    wrap.append(p);
+  }
+}
+
+function describeGhost(g) {
+  if (!g) return 'Semua sambungan sudah benar. Tekan Tes Alat.';
+  if (g.polarity) return `Bayangan menunjukkan: putar ${compLabel(g.component)} ke posisi ${g.polarity === 'normal' ? 'normal' : 'terbalik'}.`;
+  return `Bayangan menunjukkan: colok ${compLabel(g.component)} ke pin ${pinLabel(g.pin)}.`;
+}
+
+function onHintClick() {
+  if (game.busy || game.solved || !isWiring()) return;
+  // Level 3 costs half the score: confirm in place, once per case.
+  if (game.hintLevel === 3 && !game.usedGhost) {
+    $('hint-confirm').hidden = false;
+    $('btn-hint-yes').focus();
+    return;
+  }
+  requestHint();
+}
+
+async function requestHint() {
+  $('hint-confirm').hidden = true;
+  const level = game.hintLevel;
+  const current = editFromBoard(boardCall('getEdit') || game.edit);
+  setBusy(true);
+  $('wiring-note').textContent = 'Mencari petunjuk…';
+  try {
+    const res = await hint({
+      caseId: game.currentCase.id,
+      level,
+      wiring: current.wiring,
+      ledPolarity: current.led_polarity,
+    });
+    $('hint-panel').hidden = false;
+    const comps = res.components || [];
+    if (level === 1) {
+      markHintLines(res.lines);
+      boardCall('highlight', { components: comps });
+      $('hint-msg').textContent = comps.length
+        ? `Cek lagi: ${namesOf(comps)}. Baris kode yang menyebut pinnya sudah ditandai.`
+        : 'Semua sambungan sudah benar. Tekan Tes Alat.';
+    } else if (level === 2) {
+      if (comps.length) boardCall('highlight', { components: comps });
+      $('hint-msg').textContent = 'Kenali dulu komponennya:';
+      await renderCards(res.cards, res.note);
+    } else {
+      game.usedGhost = true;
+      boardCall('showGhost', res.ghost);
+      $('hint-msg').textContent = describeGhost(res.ghost);
+      $('hint-penalty').hidden = false;
+    }
+    game.hintLevel = Math.min(level + 1, 3);
+    updateHintButton();
+    setBusy(false);
+  } catch (err) {
+    if (handleExpired(err)) return;
+    setBusy(false);
+    $('hint-panel').hidden = false;
+    $('hint-msg').textContent = err.message;
+  }
 }
 
 function highlightCodeFor(k) {
@@ -570,7 +744,9 @@ function onCorrect(res) {
   game.bestStreak = Math.max(game.bestStreak, game.streak);
   game.solved = true;
   renderHud();
-  if (points > 0) floatScore(points);
+  // score_delta already carries the server's 50% cut when the ghost was used.
+  const helped = isWiring() && game.usedGhost;
+  if (points > 0) floatScore(points, helped ? ' (dibantu)' : '');
   game.board.setState(res.board);
   syncPanelToBoard(res.board);
   game.board.celebrate();
@@ -686,6 +862,12 @@ function init() {
   $('btn-giveup-wiring').addEventListener('click', giveUp);
   $('btn-test').addEventListener('click', testCircuit);
   $('btn-reset').addEventListener('click', resetWiring);
+  $('btn-hint').addEventListener('click', onHintClick);
+  $('btn-hint-yes').addEventListener('click', requestHint);
+  $('btn-hint-no').addEventListener('click', () => {
+    $('hint-confirm').hidden = true;
+    $('btn-hint').focus();
+  });
   $('btn-mute').addEventListener('click', toggleMute);
   $('btn-retry').addEventListener('click', () => {
     if (game.busy) return;
