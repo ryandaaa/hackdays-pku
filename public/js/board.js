@@ -1180,8 +1180,8 @@ export function createBoard(rootElement) {
   scene.background = makeColor(tokens["--bg"]);
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 150);
-  const defaultCameraPos = new THREE.Vector3(0.4, 18.8, 17.8);
-  const defaultTarget = new THREE.Vector3(0.4, 0.4, 0.6);
+  const defaultCameraPos = new THREE.Vector3(0.6, 16.5, 15.2);
+  const defaultTarget = new THREE.Vector3(0.6, 0.4, -0.4);
   camera.position.copy(defaultCameraPos);
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -1236,8 +1236,10 @@ export function createBoard(rootElement) {
   scene.add(breadboard);
 
   const multimeter = makeMultimeter();
-  multimeter.position.set(6.4, 0, 3.6);
-  multimeter.rotation.y = -0.22;
+  // Smaller and pushed to the back right so it frames the desk instead of covering it.
+  multimeter.position.set(12.2, 0, -3.2);
+  multimeter.rotation.y = -0.42;
+  multimeter.scale.setScalar(0.72);
   scene.add(multimeter);
 
   scene.updateMatrixWorld(true);
@@ -2720,25 +2722,68 @@ export function createBoard(rootElement) {
     }
   }
 
+  // Render-resolution budget: a fullscreen canvas on an iGPU is mostly fill-rate bound,
+  // so large canvases are drawn at most ~1.1 MP and upscaled by the browser.
+  const MAX_RENDER_PIXELS = 1.1e6;
+  let renderScale = 1; // manual multiplier (setRenderScale); 1 = budget only
+  let budgetEnabled = true;
+
+  function applyPixelRatio(w, h) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const budget = budgetEnabled ? Math.min(1, Math.sqrt(MAX_RENDER_PIXELS / (w * h * dpr * dpr))) : 1;
+    renderer.setPixelRatio(dpr * budget * renderScale);
+  }
+
+  // Parts of the board covered by floating UI, from CSS custom properties on the root
+  // (e.g. `#board-root { --board-inset-left: 392px; }`). The scene is centred in what is left.
+  const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+  function readInsets() {
+    const cs = getComputedStyle(rootElement);
+    let changed = false;
+    for (const side of ["left", "right", "top", "bottom"]) {
+      const v = Number.parseFloat(cs.getPropertyValue(`--board-inset-${side}`)) || 0;
+      if (v !== insets[side]) {
+        insets[side] = v;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function handleResize() {
+    readInsets();
     const w = Math.max(1, viewport.clientWidth);
     const h = Math.max(1, viewport.clientHeight);
-    const aspect = w / h;
-    camera.aspect = aspect;
-    // Widen FOV gently on narrower viewports so board + multimeter stay framed
+    const freeW = Math.max(160, w - insets.left - insets.right);
+    const freeH = Math.max(120, h - insets.top - insets.bottom);
+    camera.aspect = w / h;
+    // Frame for the free area: widen FOV gently when it is narrow.
+    const freeAspect = freeW / freeH;
     camera.fov =
-      aspect < 1.85 ? Math.min(50, 38 * Math.pow(1.85 / Math.max(0.75, aspect), 0.42)) : 38;
+      freeAspect < 1.85 ? Math.min(50, 38 * Math.pow(1.85 / Math.max(0.75, freeAspect), 0.42)) : 38;
+    if (insets.left || insets.right || insets.top || insets.bottom) {
+      // Shift the projection so the scene centre lands in the middle of the free area.
+      camera.setViewOffset(w, h, -(insets.left - insets.right) / 2, -(insets.top - insets.bottom) / 2, w, h);
+    } else {
+      camera.clearViewOffset();
+    }
     camera.updateProjectionMatrix();
+    applyPixelRatio(w, h);
     renderer.setSize(w, h, false);
     updatePinLabelPositions();
     requestRender();
   }
 
-  const resizeObserver = new ResizeObserver(handleResize);
+  // Insets can change through CSS alone (a panel collapses), which ResizeObserver does not see.
+  const insetPoll = setInterval(() => {
+    if (readInsets()) handleResize();
+  }, 400);
+
+  const resizeObserver = new ResizeObserver(() => handleResize());
   resizeObserver.observe(viewport);
   handleResize();
 
-  return {
+  const api = {
     setState,
     celebrate,
     fail,
@@ -2746,6 +2791,12 @@ export function createBoard(rootElement) {
     setMuted,
     setPaused,
     setEditable,
+    // Multiplies the render resolution (0.4–1); `budget: false` turns the ~1.1 MP cap off (for A/B tests).
+    setRenderScale(scale, { budget = true } = {}) {
+      renderScale = Math.min(1, Math.max(0.4, Number(scale) || 1));
+      budgetEnabled = budget;
+      handleResize();
+    },
     getEdit,
     setEdit,
     resetEdit,
@@ -2796,6 +2847,7 @@ export function createBoard(rootElement) {
       resetCamBtn.removeEventListener("click", resetCameraView);
       renderer.domElement.removeEventListener("dblclick", resetCameraView);
       resizeObserver.disconnect();
+      clearInterval(insetPoll);
       window.removeEventListener("pointerdown", handleUserGesture);
       window.removeEventListener("keydown", handleUserGesture);
       window.removeEventListener("keydown", onKeyDown);
@@ -2824,4 +2876,6 @@ export function createBoard(rootElement) {
       renderer.dispose();
     },
   };
+  window.__ftcBoard = api; // debugging handle for DevTools and automated checks
+  return api;
 }
