@@ -573,6 +573,14 @@
                 <span class="preset-ch">CH 05</span>
                 <span>Salah Rakit (2.0)</span>
               </button>
+              <button type="button" class="preset-btn" data-preset="palangParkir">
+                <span class="preset-ch">CH 06</span>
+                <span>Palang Parkir (3.0)</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="kipasExhaust">
+                <span class="preset-ch">CH 07</span>
+                <span>Kipas Exhaust (3.0)</span>
+              </button>
             </div>
           </div>
 
@@ -581,6 +589,9 @@
             <div class="action-strip">
               <button type="button" class="btn" id="btn-editable" aria-pressed="false">Editable: Off</button>
               <button type="button" class="btn" id="btn-reset-edit">Reset Rakitan</button>
+              <button type="button" class="btn" id="btn-hl-servo">Highlight servo</button>
+              <button type="button" class="btn" id="btn-ghost-servo">Ghost servo → 9</button>
+              <button type="button" class="btn" id="btn-clear-hints">Hapus bantuan</button>
             </div>
             <pre id="edit-readout" class="json-box" style="min-height:0;max-height:180px;overflow:auto;margin-top:8px"></pre>
           </div>
@@ -738,7 +749,35 @@
       fault_pins: [],
     };
 
-    const PRESET_KEYS = ["terasFault", "terasFixed", "jemuran", "belPintu", "rakitSalah"];
+    // PRD 13 samples: servo on non-PWM pin 7 (NOT_PWM); fan with a temperature sensor.
+    PRESETS.palangParkir = {
+      status: "fault",
+      wiring: { led_red: "13", led_green: null, buzzer: null, sensor: null, servo: "7", fan: null },
+      led_polarity: { red: "normal", green: "normal" },
+      leds: { red: "on", green: "off" },
+      buzzer: "off",
+      sensor: null,
+      servo: { angle: 0 },
+      fan: "off",
+      roles: { led_red: "Lampu palang", servo: "Palang parkir" },
+      serial: ["Mobil terdeteksi", "Palang: buka"],
+      fault_pins: [],
+    };
+    PRESETS.kipasExhaust = {
+      status: "fixed",
+      wiring: { led_red: null, led_green: "12", buzzer: null, sensor: "A0", servo: null, fan: "6" },
+      led_polarity: { red: "normal", green: "normal" },
+      leds: { red: "off", green: "on" },
+      buzzer: "off",
+      sensor: { type: "TEMP", label: "Suhu", value: 33.5, unit: "°C" },
+      servo: null,
+      fan: "fast",
+      roles: { led_green: "Indikator nyala", sensor: "Suhu kamar mandi", fan: "Exhaust" },
+      serial: ["Suhu: 33.5 C", "Kipas: cepat"],
+      fault_pins: [],
+    };
+
+    const PRESET_KEYS = ["terasFault", "terasFixed", "jemuran", "belPintu", "rakitSalah", "palangParkir", "kipasExhaust"];
 
     const board = createBoard(document.getElementById("board-root"));
     window.__board = board; // for automated checks in DevTools
@@ -792,6 +831,9 @@
       btnEditable.setAttribute("aria-pressed", String(isEditable));
     });
     document.getElementById("btn-reset-edit").addEventListener("click", () => board.resetEdit());
+    document.getElementById("btn-hl-servo").addEventListener("click", () => board.highlight({ components: ["servo"], pins: ["9"] }));
+    document.getElementById("btn-ghost-servo").addEventListener("click", () => board.showGhost({ component: "servo", pin: "9" }));
+    document.getElementById("btn-clear-hints").addEventListener("click", () => { board.clearHighlight(); board.clearGhost(); });
 
     function applyState(data, message) {
       currentBoardStatus = data?.status === "fixed" ? "fixed" : "fault";
