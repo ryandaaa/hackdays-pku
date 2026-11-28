@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset Preview</title>
+<link rel="icon" href="/assets/favicon.svg">
+<link rel="stylesheet" href="/css/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); }
+  header { padding: 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: var(--panel); border-bottom: 1px solid var(--panel-edge); }
+  header h1 { margin: 0 12px 0 0; font-family: var(--font-display); font-stretch: var(--display-stretch); font-weight: 800; font-size: 20px; }
+  button, select { font: inherit; font-size: 14px; min-height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--panel-edge); background: #26323c; color: var(--ink); cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #stage { position: relative; height: 62vh; min-height: 360px; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  .tag { position: absolute; transform: translate(-50%, -100%); padding: 2px 6px; font: 600 11px var(--font-mono); background: rgba(13,17,20,.8); color: var(--ink); border-radius: 4px; pointer-events: none; white-space: nowrap; }
+  #stats { font: 12px var(--font-mono); color: var(--ink-dim); }
+  #report { margin: 0; padding: 12px 16px; font: 12px/1.6 var(--font-mono); background: var(--serial-bg); color: var(--serial-ink); white-space: pre-wrap; min-height: 2em; }
+  section { padding: 16px; border-top: 1px solid var(--panel-edge); }
+  section h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .swatch { width: 150px; font: 11px var(--font-mono); }
+  .swatch div { height: 40px; border-radius: 6px; border: 1px solid rgba(255,255,255,.15); margin-bottom: 4px; }
+  .icon { display: grid; place-items: center; gap: 4px; width: 84px; font: 11px var(--font-mono); color: var(--ink-dim); }
+  .icon img { width: 24px; height: 24px; }
+  .missing { color: var(--fault); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Asset Preview</h1>
+  <label>Sensor <select id="sensor">
+    <option>LDR</option><option>POT</option><option>ULTRASONIC</option><option>TEMP</option><option>BUTTON</option><option>PIR</option>
+  </select></label>
+  <button id="status">STATUS: fault</button>
+  <button id="leds">LED: off</button>
+  <button id="check">Cek nama child</button>
+  <span id="stats"></span>
+</header>
+<div id="stage"></div>
+<pre id="report">Tekan "Cek nama child" untuk memeriksa nama wajib PRD 7.1.</pre>
+
+<section><h2>Warna</h2><div class="row" id="swatches"></div></section>
+<section><h2>Font</h2>
+  <p style="font-family:var(--font-display);font-stretch:var(--display-stretch);font-weight:800;font-size:32px;margin:0 0 8px">Fix the Circuit!</p>
+  <p style="font-family:var(--font-ui);margin:0 0 8px">Bu Rina bikin lampu teras otomatis, tapi siang bolong malah nyala terus.</p>
+  <p style="font-family:var(--font-mono);font-size:13px;margin:0">if (light &gt; 500) { digitalWrite(LED, HIGH); } // Serial: 812</p>
+</section>
+<section><h2>Ikon &amp; logo</h2><div class="row" id="icons"></div></section>
+<section><h2>Suara</h2><div class="row" id="sounds"></div></section>
+
+<script type="importmap">
+{ "imports": {
+  "three": "/vendor/three/three.module.js",
+  "three/addons/": "/vendor/three/addons/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import * as M from "./models/index.js";
+import { getPalette } from "./models/palette.js";
+
+await document.fonts.ready; // canvas textures need the fonts loaded first
+
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const palette = getPalette();
+scene.background = palette.bg.clone();
+
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 400);
+camera.position.set(0, 34, 40);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 2);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.45;
+
+scene.add(new THREE.HemisphereLight(0xdfe8f0, 0x2a3a46, 0.9));
+const lamp = new THREE.DirectionalLight(0xffe6c4, 2.2);
+lamp.position.set(-14, 30, 10);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(2048, 2048);
+Object.assign(lamp.shadow.camera, { left: -32, right: 32, top: 22, bottom: -22, near: 1, far: 80 });
+lamp.shadow.radius = 4;
+scene.add(lamp);
+
+scene.add(M.createDeskMat());
+
+const items = [];
+function place(label, obj, x, z) {
+  obj.position.set(x, 0, z);
+  scene.add(obj);
+  const tag = document.createElement("div");
+  tag.className = "tag";
+  tag.textContent = label;
+  stage.appendChild(tag);
+  items.push({ obj, tag, label });
+  return obj;
+}
+
+const board = place("createDevBoard()", M.createDevBoard(), -14, -6);
+place("createBreadboard()", M.createBreadboard(), -2, -6);
+const ledR = place('createLed("red")', M.createLed("red"), 6, -8);
+const ledG = place('createLed("green")', M.createLed("green"), 9, -8);
+place("createBuzzer()", M.createBuzzer(), 12.5, -8);
+let sensor = place("createSensor()", M.createSensor("LDR"), 8, -2);
+place("createMultimeter()", M.createMultimeter(), 20, 2);
+
+const sensorRow = ["LDR", "POT", "ULTRASONIC", "TEMP", "BUTTON", "PIR"];
+sensorRow.forEach((t, i) => place(t, M.createSensor(t), -18 + i * 5.5, 8));
+
+// Status / LED toggles.
+let fixed = false;
+const statusBtn = document.getElementById("status");
+statusBtn.onclick = () => {
+  fixed = !fixed;
+  const led = board.getObjectByName("status_led");
+  const color = fixed ? palette.fixed : palette.fault;
+  led.material.color.copy(color);
+  led.material.emissive.copy(color);
+  led.material.emissiveIntensity = 1.4;
+  statusBtn.textContent = `STATUS: ${fixed ? "fixed" : "fault"}`;
+};
+let ledsOn = false;
+const ledsBtn = document.getElementById("leds");
+ledsBtn.onclick = () => {
+  ledsOn = !ledsOn;
+  for (const led of [ledR, ledG]) led.getObjectByName("lens").material.emissiveIntensity = ledsOn ? 2.2 : 0;
+  ledsBtn.textContent = `LED: ${ledsOn ? "on" : "off"}`;
+};
+document.getElementById("sensor").onchange = (e) => {
+  const next = M.createSensor(e.target.value);
+  next.position.copy(sensor.position);
+  scene.remove(sensor);
+  scene.add(next);
+  items.find((i) => i.obj === sensor).obj = next;
+  sensor = next;
+};
+
+// LCD sample readout so the screen is visibly mapped.
+(function lcdSample() {
+  const meter = items.find((i) => i.label === "createMultimeter()").obj;
+  const lcd = meter.getObjectByName("lcd_screen");
+  const c = document.createElement("canvas");
+  c.width = 480; c.height = 220;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#" + palette.meterLcd.getHexString();
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#" + palette.meterInk.getHexString();
+  ctx.font = "600 34px " + getComputedStyle(document.documentElement).getPropertyValue("--font-mono");
+  ctx.fillText("Cahaya", 24, 52);
+  ctx.font = "700 110px " + getComputedStyle(document.documentElement).getPropertyValue("--font-mono");
+  ctx.fillText("812", 150, 180);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  lcd.material.map = tex;
+  lcd.material.color.set(0xffffff);
+  lcd.material.needsUpdate = true;
+})();
+
+// Required-name check (same list as tools/check_models.mjs).
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const REQUIRED = [
+  ["createDevBoard()", () => M.createDevBoard(), ["status_led", ...range(2, 13).map((n) => `pin_${n}`), ...range(0, 5).map((n) => `pin_A${n}`), "pin_GND", "pin_5V"]],
+  ["createBreadboard()", () => M.createBreadboard(), range(0, 3).map((n) => `slot_${n}`)],
+  ['createLed("red")', () => M.createLed("red"), ["lens", "anchor_leg"]],
+  ['createLed("green")', () => M.createLed("green"), ["lens", "anchor_leg"]],
+  ["createBuzzer()", () => M.createBuzzer(), ["body", "anchor_leg"]],
+  ...sensorRow.map((t) => [`createSensor("${t}")`, () => M.createSensor(t), t === "BUTTON" ? ["anchor_leg", "cap"] : ["anchor_leg"]]),
+  ["createMultimeter()", () => M.createMultimeter(), ["lcd_screen"]],
+];
+document.getElementById("check").onclick = () => {
+  const lines = REQUIRED.map(([label, make, names]) => {
+    const obj = make();
+    const missing = names.filter((n) => !obj.getObjectByName(n));
+    return missing.length ? `✗ ${label}  hilang: ${missing.join(", ")}` : `✓ ${label}`;
+  });
+  document.getElementById("report").textContent = lines.join("\n");
+};
+
+// Render loop with labels following their objects.
+const v = new THREE.Vector3();
+function resize() {
+  const { clientWidth: w, clientHeight: h } = stage;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+const stats = document.getElementById("stats");
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+  const { clientWidth: w, clientHeight: h } = stage;
+  for (const { obj, tag } of items) {
+    new THREE.Box3().setFromObject(obj).getCenter(v);
+    v.y = new THREE.Box3().setFromObject(obj).max.y + 0.6;
+    v.project(camera);
+    tag.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
+    tag.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+  }
+  stats.textContent = `segitiga di layar: ${renderer.info.render.triangles}`;
+});
+
+// Swatches.
+const TOKENS = ["--bg","--bg-grid","--panel","--panel-edge","--ink","--ink-dim","--pcb","--pcb-edge","--silk","--pad","--wire","--led-red","--led-red-dim","--led-green","--led-green-dim","--fault","--fixed","--meter-body","--meter-lcd","--meter-ink","--serial-bg","--serial-ink","--accent"];
+const css = getComputedStyle(document.documentElement);
+document.getElementById("swatches").innerHTML = TOKENS.map((t) => {
+  const val = css.getPropertyValue(t).trim();
+  return `<div class="swatch"><div style="background:${val || "transparent"}"></div><span class="${val ? "" : "missing"}">${t}<br>${val || "KOSONG"}</span></div>`;
+}).join("");
+
+// Icons (missing files show in red).
+const ICONS = ["logo.svg", "favicon.svg", "icons/fuse-ok.svg", "icons/fuse-blown.svg", "icons/streak.svg", "icons/round.svg", "icons/score.svg"];
+document.getElementById("icons").innerHTML = ICONS.map((f) => `
+  <figure class="icon" style="${f === "logo.svg" ? "width:260px" : ""}">
+    <img src="./${f}" alt="" style="${f === "logo.svg" ? "width:240px;height:auto" : ""}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'missing',textContent:'belum ada'}))">
+    <figcaption>${f}</figcaption>
+  </figure>`).join("");
+
+// Sounds.
+const SFX = ["correct", "wrong", "click", "newcase", "gameover"];
+document.getElementById("sounds").innerHTML = SFX.map((s) => `<button data-sfx="${s}">▶ ${s}.wav</button>`).join("");
+document.getElementById("sounds").onclick = (e) => {
+  const name = e.target.dataset.sfx;
+  if (!name) return;
+  const audio = new Audio(`./sfx/${name}.wav`);
+  audio.play().catch(() => { e.target.textContent = `✗ ${name}.wav belum ada`; });
+};
+</script>
+</body>
+</html>

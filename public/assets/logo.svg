@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 120" role="img" aria-label="Fix the Circuit!">
+  <!-- SVG in <img> cannot load web fonts, so the stack starts with wide system faces. -->
+  <text x="8" y="70" font-family="'Archivo', 'Arial Black', 'DejaVu Sans', sans-serif" font-weight="900" font-size="58" textLength="418" lengthAdjust="spacingAndGlyphs" fill="#e8eef2">Fix the Circuit</text>
+  <!-- "!" as a vertical trace ending in a lit STATUS lamp. -->
+  <rect x="438" y="22" width="12" height="36" rx="2" fill="#e8eef2"/>
+  <circle cx="444" cy="70" r="10" fill="#5dfc8a" opacity=".3"/>
+  <circle cx="444" cy="70" r="6.5" fill="#5dfc8a"/>
+  <!-- Underline trace: broken on the left, re-joined with a solder blob. -->
+  <path d="M10 96 H150" stroke="#c9a548" stroke-width="5" stroke-linecap="round"/>
+  <path d="M176 96 H420 L444 82" stroke="#c9a548" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <ellipse cx="163" cy="96" rx="16" ry="7" fill="#d9dde0"/>
+  <circle cx="10" cy="96" r="6" fill="none" stroke="#c9a548" stroke-width="3"/>
+</svg>
