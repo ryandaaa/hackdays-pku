@@ -1531,6 +1531,10 @@ export function createBoard(rootElement) {
   let camResetEndMs = 0;
   let camResetFromPos = null;
   let camResetFromTarget = null;
+  const camGlideToPos = defaultCameraPos.clone();
+  const camGlideToTarget = defaultTarget.clone();
+  let camGlideDurationMs = 360;
+  let focusReturn = null; // camera to return to after a header close-up
 
   let rafId = null;
   let lastFrameMs = performance.now();
@@ -1552,20 +1556,30 @@ export function createBoard(rootElement) {
     }
   }
 
-  function resetCameraView() {
+  // Smoothly moves the camera to pos/target (instant with reduced motion).
+  function glideCamera(pos, target, durationMs = 360) {
+    camGlideToPos.copy(pos);
+    camGlideToTarget.copy(target);
+    camGlideDurationMs = durationMs;
     if (isReducedMotion()) {
-      camera.position.copy(defaultCameraPos);
-      controls.target.copy(defaultTarget);
+      camera.position.copy(pos);
+      controls.target.copy(target);
       controls.update();
       updatePinLabelPositions();
       requestRender();
       return;
     }
     camResetStartMs = performance.now();
-    camResetEndMs = camResetStartMs + 360;
+    camResetEndMs = camResetStartMs + durationMs;
     camResetFromPos = camera.position.clone();
     camResetFromTarget = controls.target.clone();
     requestRender();
+  }
+
+  function resetCameraView() {
+    focusReturn = null;
+    controls.minDistance = 12;
+    glideCamera(defaultCameraPos, defaultTarget);
   }
 
   resetCamBtn.addEventListener("click", resetCameraView);
@@ -1848,11 +1862,40 @@ export function createBoard(rootElement) {
     pinTargetsGroup.updateMatrixWorld(true);
   }
 
+  // Close-up of both header rows so neighbouring pins are ~25 px apart instead of ~6 px.
+  function focusHeader() {
+    if (!focusReturn) focusReturn = { pos: camera.position.clone(), target: controls.target.clone() };
+    const center = new THREE.Vector3();
+    const wp = new THREE.Vector3();
+    let n = 0;
+    for (const pin of ["13", "2", "A0", "A5"]) {
+      const o = devBoard.getObjectByName(`pin_${pin}`);
+      if (!o) continue;
+      o.getWorldPosition(wp);
+      center.add(wp);
+      n++;
+    }
+    if (!n) return;
+    center.divideScalar(n);
+    controls.minDistance = 5;
+    glideCamera(center.clone().add(new THREE.Vector3(0, 6.2, 3.6)), center, 420);
+  }
+
+  function unfocusHeader() {
+    if (!focusReturn) return;
+    const back = focusReturn;
+    focusReturn = null;
+    glideCamera(back.pos, back.target, 420);
+    controls.minDistance = 12;
+  }
+
   function setHeld(key) {
     heldKey = key;
     hoverPin = null;
     hideLedAction();
     rebuildWires(); // re-colors the held wire, lifts its plug, rebuilds pin rings
+    if (key !== null) focusHeader();
+    else unfocusHeader();
     requestRender();
   }
 
@@ -1870,6 +1913,7 @@ export function createBoard(rootElement) {
     hoverPin = null;
     rebuildWires();
     refreshPinLabels();
+    unfocusHeader();
     if (changed) {
       const wp = new THREE.Vector3();
       devBoard.getObjectByName(`pin_${pin}`)?.getWorldPosition(wp);
@@ -1942,29 +1986,80 @@ export function createBoard(rootElement) {
     return null;
   }
 
+  function toScreen(world) {
+    const v = world.clone().project(camera);
+    const rect = renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height, ok: v.z < 1 };
+  }
+
+  function pinWorld(pin, lift = 0) {
+    const o = devBoard.getObjectByName(`pin_${pin}`);
+    if (!o) return null;
+    const wp = new THREE.Vector3();
+    o.getWorldPosition(wp);
+    wp.y += lift;
+    return wp;
+  }
+
+  // Nearest candidate to the cursor in screen pixels; pins are too close together for 3D hit spheres.
+  function nearestOnScreen(event, items, maxPx) {
+    let best = null;
+    let bestD = maxPx;
+    for (const item of items) {
+      if (!item.world) continue;
+      const p = toScreen(item.world);
+      if (!p.ok) continue;
+      const d = Math.hypot(p.x - event.clientX, p.y - event.clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  function freePinUnder(event) {
+    if (heldKey === null) return null;
+    const used = usedPinSet(heldKey);
+    const items = EDITABLE_PINS.filter((p) => !used.has(p)).map((pin) => ({ pin, world: pinWorld(pin) }));
+    return nearestOnScreen(event, items, 22)?.pin ?? null;
+  }
+
+  // A wire is picked by clicking anywhere on its cable, or near its plug on the header.
+  function wireUnder(event) {
+    const tubes = wiresGroup.children.filter((c) => c.userData.isWireTube);
+    const hit = pick(event, tubes)[0];
+    if (hit) return hit.object.userData.key;
+    const plugs = SLOT_ORDER.filter(([key]) => edit.wiring[key]).map(([key]) => ({ key, world: pinWorld(edit.wiring[key], 0.25) }));
+    return nearestOnScreen(event, plugs, 14)?.key ?? null;
+  }
+
+  function ledUnder(event) {
+    const ledTargets = [ledRedModel, ledGreenModel].filter((m) => m.visible);
+    const hit = pick(event, ledTargets)[0];
+    return hit ? ledColorOf(hit.object) : null;
+  }
+
   function handleClick(event) {
     if (!editable) return;
-    const ledTargets = [ledRedModel, ledGreenModel].filter((m) => m.visible);
-    const hits = pick(event, [...pickGroup.children, ...ledTargets]);
-    // Prefer explicit targets: wire end, then pin, then LED body.
-    const wireEnd = hits.find((h) => h.object.userData.kind === "wireEnd");
-    const pinHit = hits.find((h) => h.object.userData.kind === "pin");
-    const ledHit = hits.find((h) => ledColorOf(h.object));
-
     if (heldKey !== null) {
-      if (pinHit && !usedPinSet(heldKey).has(pinHit.object.userData.pin)) {
-        plugHeldInto(pinHit.object.userData.pin);
-      } else if (wireEnd && wireEnd.object.userData.key !== heldKey) {
-        setHeld(wireEnd.object.userData.key);
-      } else {
-        cancelHold();
+      const pin = freePinUnder(event);
+      if (pin) {
+        plugHeldInto(pin);
+        return;
       }
+      const other = wireUnder(event);
+      if (other && other !== heldKey) setHeld(other);
+      else cancelHold();
       return;
     }
-    if (wireEnd) {
-      setHeld(wireEnd.object.userData.key);
-    } else if (ledHit) {
-      const color = ledColorOf(ledHit.object);
+    const key = wireUnder(event);
+    if (key) {
+      setHeld(key);
+      return;
+    }
+    const color = ledUnder(event);
+    if (color) {
       if (actionTarget === color) hideLedAction();
       else showLedAction(color);
     } else {
@@ -1986,17 +2081,11 @@ export function createBoard(rootElement) {
   }
   let hoverRaf = 0;
   function onPointerMove(event) {
-    if (!editable || hoverRaf) return;
+    if (!editable || hoverRaf || event.buttons) return;
     hoverRaf = requestAnimationFrame(() => {
       hoverRaf = 0;
-      const ledTargets = [ledRedModel, ledGreenModel].filter((m) => m.visible);
-      const hits = pick(event, [...pickGroup.children, ...ledTargets]);
-      const wireEnd = hits.find((h) => h.object.userData.kind === "wireEnd");
-      const pinHit = hits.find((h) => h.object.userData.kind === "pin");
-      const freePin = heldKey !== null && pinHit && !usedPinSet(heldKey).has(pinHit.object.userData.pin)
-        ? pinHit.object.userData.pin
-        : null;
-      const clickable = Boolean(wireEnd || freePin || (heldKey === null && hits.some((h) => ledColorOf(h.object))));
+      const freePin = freePinUnder(event);
+      const clickable = Boolean(freePin || wireUnder(event) || (heldKey === null && ledUnder(event)));
       renderer.domElement.style.cursor = clickable ? "pointer" : "";
       if (freePin !== hoverPin) {
         hoverPin = freePin;
@@ -2346,10 +2435,10 @@ export function createBoard(rootElement) {
     // 0. Smooth camera reset glide
     if (nowMs < camResetEndMs && camResetFromPos && camResetFromTarget) {
       keepAlive = true;
-      const t = Math.min(1, (nowMs - camResetStartMs) / 360);
+      const t = Math.min(1, (nowMs - camResetStartMs) / camGlideDurationMs);
       const ease = 1 - Math.pow(1 - t, 3);
-      camera.position.copy(camResetFromPos).lerp(defaultCameraPos, ease);
-      controls.target.copy(camResetFromTarget).lerp(defaultTarget, ease);
+      camera.position.copy(camResetFromPos).lerp(camGlideToPos, ease);
+      controls.target.copy(camResetFromTarget).lerp(camGlideToTarget, ease);
       controls.update();
       updatePinLabelPositions();
       if (t >= 1) {
@@ -2663,6 +2752,10 @@ export function createBoard(rootElement) {
     onChange,
     getModelSource() {
       return assetModels ? "assets" : "placeholder";
+    },
+    // Test aid: what the player is doing right now.
+    getInteraction() {
+      return { editable, heldKey, ledAction: actionTarget, focused: Boolean(focusReturn) };
     },
     // Test aid: client (page) coordinates of a named object, e.g. "pin_13", "led_red",
     // or "wire_led_red" (the wire's plug on the header). Null if not on screen.
