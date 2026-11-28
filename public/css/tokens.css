@@ -1,0 +1,48 @@
+/* Archivo: wide-width axis gives the stamped look of labels on bench test equipment. */
+/* Martian Mono: wide, technical mono that stays legible as code, serial output and LCD digits. */
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Martian+Mono:wdth,wght@75..112.5,400..700&display=swap");
+
+:root {
+  /* Anti-static bench mat: the ground of the scene and of the page. */
+  --bg: #34495a;
+  --bg-grid: #405869;
+
+  /* UI panels sit on the mat like dark instrument faces. */
+  --panel: #1c252d;
+  --panel-edge: #2c3a46;
+  --ink: #e8eef2;      /* 13.3:1 on --panel */
+  --ink-dim: #9db0be;  /* 6.9:1 on --panel */
+
+  /* Matte black PCB so the LEDs and STATUS lamp are the brightest things on screen. */
+  --pcb: #16181a;
+  --pcb-edge: #26292c;
+  --silk: #f2f2ee;
+  --pad: #c9a548;
+  --wire: #a98be0;
+
+  /* Green is far brighter than red (luminance 0.78 vs 0.27), so red-green colour-blind players can still tell them apart. */
+  --led-red: #ff4a3d;
+  --led-red-dim: #4a1a17;
+  --led-green: #7dff9a;
+  --led-green-dim: #17402a;
+
+  --fault: #ff5a47;
+  --fixed: #5dfc8a;
+
+  /* Yellow bench multimeter with a greenish 7-segment LCD. */
+  --meter-body: #f0c02e;
+  --meter-lcd: #b4c398;
+  --meter-ink: #1e2618; /* 8.3:1 on --meter-lcd */
+
+  --serial-bg: #0d1114;
+  --serial-ink: #b6f0c6; /* 14.7:1 on --serial-bg */
+
+  /* Accent borrowed from the multimeter body; use dark text (--pcb) on it (10.4:1). */
+  --accent: #f0c02e;
+
+  --font-ui: "Archivo", system-ui, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+  --font-display: "Archivo", system-ui, sans-serif;
+  /* Pair with --font-display: font-stretch: var(--display-stretch); font-weight: 800. */
+  --display-stretch: 125%;
+}
