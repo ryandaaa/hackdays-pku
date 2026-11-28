@@ -57,10 +57,22 @@ export async function getCase({ difficulty, round, previousTitles = [] }) {
   return request('POST', '/api/case', body);
 }
 
-export async function evaluate({ caseId, answer, attempt }) {
-  const body = { case_id: caseId, answer, attempt };
+// Text cases send `answer`; wiring cases send `wiring` + `led_polarity` (PRD 12.5).
+export async function evaluate({ caseId, attempt, answer, wiring, ledPolarity }) {
+  const body = wiring
+    ? { case_id: caseId, attempt, wiring, led_polarity: ledPolarity }
+    : { case_id: caseId, answer, attempt };
   if (IS_MOCK) return viaMock(mock.evaluate, body);
   return request('POST', '/api/evaluate', body);
+}
+
+// Learning hints for wiring cases (PRD 13.4). Sends the player's current circuit when known.
+export async function hint({ caseId, level, wiring, ledPolarity }) {
+  const body = { case_id: caseId, level };
+  if (wiring) body.wiring = wiring;
+  if (ledPolarity) body.led_polarity = ledPolarity;
+  if (IS_MOCK) return viaMock(mock.hint, body);
+  return request('POST', '/api/hint', body);
 }
 
 export async function reveal({ caseId }) {

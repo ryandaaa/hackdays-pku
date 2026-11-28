@@ -479,3 +479,113 @@ Alur git 2.0: tiap orang kerja di branch sendiri (`a2/...`, `b2/...`, `c2/...`, 
 | 14:00–14:30 | Merge + main bareng mode wiring |
 | 14:30 | Keputusan: tetap `wiring`, atau `GAME_MODE=text` |
 | 15:00 | Fitur dibekukan |
+
+---
+
+## 13. Versi 3.0 — komponen sesuai kasus (servo, kipas) + bantuan belajar
+
+Diputuskan 28 Nov 13:35. Menambah bagian 12; yang tidak disebut tetap berlaku. Butuh PR #9 (papan: inset + tata letak) sudah di `main`.
+
+### 13.1 Komponen
+
+`wiring` sekarang punya 6 kunci, semuanya wajib ada (nilai `null` = tidak dipakai):
+
+```json
+"wiring": { "led_red": "13", "led_green": null, "buzzer": null, "sensor": "A0", "servo": "9", "fan": null }
+```
+
+| Kunci | Komponen | Pin yang benar |
+|---|---|---|
+| `led_red`, `led_green` | LED | digital `2`–`13` |
+| `buzzer` | buzzer aktif | digital `2`–`13` |
+| `sensor` | satu sensor (`LDR`, `POT`, `TEMP`, `BUTTON`, `PIR`; `ULTRASONIC` tidak dipakai di mode wiring) | analog `A0`–`A5` untuk `LDR`/`POT`/`TEMP`; digital untuk `BUTTON`/`PIR` |
+| `servo` | servo SG90 | **PWM saja: `3`, `5`, `6`, `9`, `10`, `11`** |
+| `fan` | kipas mini (motor DC + modul driver) | **PWM saja: `3`, `5`, `6`, `9`, `10`, `11`** |
+
+- Satu kasus memakai **1 sampai 4** komponen. Papan hanya menampilkan yang tidak `null`.
+- Kasus lama yang tidak punya kunci `servo`/`fan` dianggap `null` (kompatibel).
+
+### 13.2 BoardState 3.0 (tambahan)
+
+```json
+"servo": { "angle": 90 },
+"fan": "fast",
+"roles": { "led_red": "Lampu palang", "servo": "Palang parkir" }
+```
+
+- `servo`: objek `{ angle: 0–180 }` kalau `wiring.servo` tidak null, selain itu `null`.
+- `fan`: `"off"` | `"slow"` | `"fast"`. `"off"` kalau `wiring.fan` null.
+- `roles`: label Indonesia ≤ 24 karakter untuk setiap komponen yang dipakai (kunci sama dengan `wiring`). Papan menampilkannya sebagai label "Servo · Palang parkir".
+
+### 13.3 Kerusakan baru
+
+| Kode | Arti |
+|---|---|
+| `NOT_PWM` | `servo` atau `fan` dicolok ke pin digital yang bukan PWM (misalnya 7). Di `board_fault`: servo diam (`angle` tetap), kipas `"off"`. |
+
+Aturan tingkat kesulitan di 12.4 tetap; `NOT_PWM` boleh di Sedang dan Sulit.
+
+### 13.4 Bantuan belajar: `POST /api/hint`
+
+```json
+// request (wiring & led_polarity = rangkaian pemain SAAT INI, opsional)
+{ "case_id": "c_8f3k2", "level": 1, "wiring": { ... }, "led_polarity": { ... } }
+```
+
+| level | Respons | Biaya |
+|---|---|---|
+| 1 | `{ "level": 1, "components": ["servo"], "lines": [2] }`: komponen yang masih salah (dihitung dari rangkaian pemain kalau dikirim, kalau tidak dari rangkaian rusak) dan nomor baris kode yang menyebut pinnya | gratis |
+| 2 | `{ "level": 2, "components": [...], "cards": ["SERVO", "PWM"], "note": "1 kalimat dari Gemini yang mengaitkan komponen dengan kasus ini" }` | gratis |
+| 3 | `{ "level": 3, "ghost": { "component": "servo", "pin": "9" }, "penalty": 0.5 }` untuk SATU komponen yang masih salah (LED terbalik: `{ "component": "led_red", "polarity": "normal" }`) | skor kasus ini × 0,5 |
+
+- Server mencatat tingkat tertinggi yang dipakai per kasus. Kalau level 3 pernah dipakai, `score_delta` saat benar dikali 0,5 (dibulatkan).
+- Hanya untuk kasus `kind: "wiring"`; kasus text → 400.
+- `note` level 2: Gemini, timeout 6 detik; gagal → `null`.
+
+Kartu komponen tetap (bukan AI) di `public/assets/cards.js` (D):
+```js
+export const CARDS = { LED, BUZZER, SERVO, FAN, LDR, POT, TEMP, BUTTON, PIR, PWM, ANALOG, POLARITY };
+// masing-masing { title, body, tip } dalam bahasa Indonesia, body ≤ 280 karakter
+```
+
+### 13.5 Papan 3D 3.0 (tambahan API `board.js`)
+
+```js
+board.highlight({ components: ["servo"], pins: ["9"] }) // denyut kuning; panggilan baru mengganti yang lama
+board.clearHighlight()
+board.showGhost({ component: "servo", pin: "9" })       // kabel bayangan transparan ke pin benar
+board.showGhost({ component: "led_red", polarity: "normal" }) // panah putar di atas LED
+board.clearGhost()
+```
+`setState` otomatis menghapus highlight dan ghost. Pin PWM di silkscreen papan ditandai `~` (seperti papan Arduino asli).
+
+### 13.6 Model 3D baru (D)
+
+`public/assets/models/index.js` menambah:
+
+| Fungsi | Child wajib |
+|---|---|
+| `createServo()` | `horn` (lengan, berputar di sumbu Y lokal, sudut 0 = menghadap +X), `anchor_leg` |
+| `createFan()` | `blades` (berputar di sumbu Z lokal), `anchor_leg` |
+
+Satuan cm, origin di tengah bawah, ukuran mirip aslinya (SG90 ± 2,3 × 2,2 × 1,2 cm; kipas baling-baling ± 4 cm di atas dudukan).
+
+Posisi di meja (B): servo dan kipas TIDAK di breadboard, melainkan di meja di depan breadboard (servo kiri, kipas kanan).
+
+### 13.7 Pemilik file & branch
+
+- A: `server/*` → branch `a3/components-hints`
+- B: `public/js/board.js`, `public/css/board.css`, `public/board-demo.html` → `b3/servo-fan-hints`
+- C: `public/index.html`, `public/css/style.css`, `public/js/game.js`, `public/js/api.js`, `public/js/mock.js` → `c3/hints-ui`
+- D: `public/assets/models/*`, `public/assets/cards.js`, `public/css/tokens.css` → `d3/servo-fan-cards`
+- F: hanya `public/css/overrides.css`. Tambahkan `#board-root { --board-inset-left: <lebar panel kiri + jarak>px; }` dan `0px` saat panel dilipat / Mode Bersih, supaya papan bergeser ke area kosong (sudah didukung `board.js`).
+
+### 13.8 Jadwal 3.0
+
+| Jam | Kegiatan |
+|---|---|
+| 13:45 | Semua mulai (prompt `prompts/3.0-*.md`) |
+| 14:25 | Semua PR dibuka |
+| 14:25–14:50 | Review, merge, main bareng |
+| 14:50 | Fitur yang belum stabil dimatikan |
+| 15:00 | Fitur dibekukan |

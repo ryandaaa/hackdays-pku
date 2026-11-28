@@ -102,6 +102,39 @@
             </div>
           </div>
         </form>
+        <div id="wiring-panel" class="wiring" hidden>
+          <p class="wiring-help">Kodenya benar. Rangkaiannya salah rakit. Klik ujung kabel lalu klik pin tujuan; klik LED untuk memutarnya.</p>
+          <p class="wiring-progress">
+            <span class="hud__label">Sambungan benar</span>
+            <span id="wiring-progress" class="hud__value">-</span>
+          </p>
+          <details id="wiring-details" class="wiring-details">
+            <summary>Panel sambungan</summary>
+            <p class="dim wiring-tip">Arahkan ke satu baris untuk menyorot pin komponen itu di kode.</p>
+            <div id="wiring-fields" class="wiring-fields"></div>
+          </details>
+          <div class="answer-row">
+            <span id="wiring-note" class="dim" aria-live="polite">Ubah rangkaian dulu</span>
+            <div class="answer-buttons">
+              <button type="button" id="btn-reset" class="btn btn--ghost">Reset</button>
+              <button type="button" id="btn-giveup-wiring" class="btn btn--ghost">Nyerah</button>
+              <button type="button" id="btn-test" class="btn btn--primary">Tes Alat</button>
+            </div>
+          </div>
+          <div class="hint-row">
+            <button type="button" id="btn-hint" class="btn btn--ghost">Bantu aku (petunjuk)</button>
+            <span id="hint-confirm" class="hint-confirm" hidden>
+              <span>Skor kasus ini jadi setengah. Lanjut?</span>
+              <button type="button" id="btn-hint-yes" class="btn btn--ghost">Ya, tunjukkan</button>
+              <button type="button" id="btn-hint-no" class="btn btn--ghost">Batal</button>
+            </span>
+          </div>
+          <div id="hint-panel" class="hint-panel" aria-live="polite" hidden>
+            <p id="hint-msg" class="hint-msg"></p>
+            <div id="hint-cards" class="hint-cards"></div>
+            <p id="hint-penalty" class="hint-penalty" hidden>Skor kasus ini dipotong 50%</p>
+          </div>
+        </div>
         <div id="feedback" class="feedback" aria-live="polite" hidden>
           <p class="fb-main"><span class="lamp" aria-hidden="true"></span><span id="fb-main"></span></p>
           <p id="fb-hint" class="fb-hint" hidden></p>

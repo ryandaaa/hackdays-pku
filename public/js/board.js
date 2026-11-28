@@ -14,7 +14,12 @@ const SLOT_ORDER = [
   ["led_green", "slot_1"],
   ["buzzer", "slot_2"],
   ["sensor", "slot_3"],
+  // PRD 13: servo and fan sit on the desk in front of the breadboard, not in a slot.
+  ["servo", null],
+  ["fan", null],
 ];
+const PWM_PINS = new Set(["3", "5", "6", "9", "10", "11"]);
+const pinLabel = (pin) => (PWM_PINS.has(pin) ? `~${pin}` : pin);
 
 const DIGITAL_PINS = ["13", "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2"];
 const ANALOG_PINS = ["A0", "A1", "A2", "A3", "A4", "A5"];
@@ -1160,7 +1165,9 @@ export function createBoard(rootElement) {
   }
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
+  // Real-time shadows are off: they cost ~40% of the frame on an Intel iGPU while orbiting.
+  // Objects are grounded with cheap contact shadows instead (addContactShadow).
+  renderer.shadowMap.enabled = false;
   // Perf (Intel iGPU ran at ~7 fps): plain PCF, and the shadow map is only redrawn
   // when objects on the desk move (markShadowsDirty), not on every frame.
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1180,8 +1187,8 @@ export function createBoard(rootElement) {
   scene.background = makeColor(tokens["--bg"]);
 
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 150);
-  const defaultCameraPos = new THREE.Vector3(0.4, 18.8, 17.8);
-  const defaultTarget = new THREE.Vector3(0.4, 0.4, 0.6);
+  const defaultCameraPos = new THREE.Vector3(0.6, 16.5, 15.2);
+  const defaultTarget = new THREE.Vector3(0.6, 0.4, -0.4);
   camera.position.copy(defaultCameraPos);
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -1236,9 +1243,21 @@ export function createBoard(rootElement) {
   scene.add(breadboard);
 
   const multimeter = makeMultimeter();
-  multimeter.position.set(6.4, 0, 3.6);
-  multimeter.rotation.y = -0.22;
+  // Smaller and pushed to the back right so it frames the desk instead of covering it.
+  multimeter.position.set(12.2, 0, -3.2);
+  multimeter.rotation.y = -0.42;
+  multimeter.scale.setScalar(0.72);
   scene.add(multimeter);
+
+  // Contact shadows (children, so they follow shake animations). Sizes are in each object's
+  // local units; the multimeter group is scaled, so its size is given unscaled.
+  function addContactShadow(obj, width, depth, opacity) {
+    if (!assetModels?.createContactShadow) return;
+    obj.add(assetModels.createContactShadow(width, depth, opacity));
+  }
+  addContactShadow(devBoard, 8.6, 7.0, 0.6);
+  addContactShadow(breadboard, 9.6, 7.0, 0.45);
+  addContactShadow(multimeter, 9.5, 17.5, 0.55);
 
   scene.updateMatrixWorld(true);
 
@@ -1304,6 +1323,39 @@ export function createBoard(rootElement) {
   const buzzerModel = makeBuzzer();
   buzzerModel.visible = false;
   mountInSlot(buzzerModel, slotObjects.buzzer);
+
+  // PRD 13.6 models from D; tiny placeholders keep the same child names if D's file is old.
+  function placeholderWithPart(partName, axis) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2, 1.2), new THREE.MeshStandardMaterial({ color: 0x1f4fa8 }));
+    base.position.y = 1;
+    const part = new THREE.Group();
+    part.name = partName;
+    part.position.set(0.5, 2.1, axis === "z" ? 0.8 : 0);
+    part.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.4), new THREE.MeshStandardMaterial({ color: 0xf0f0f0 })));
+    const anchor = new THREE.Object3D();
+    anchor.name = "anchor_leg";
+    anchor.position.set(-1.2, 0.1, 0);
+    g.add(base, part, anchor);
+    return g;
+  }
+  const servoModel = assetModels?.createServo ? assetModels.createServo() : placeholderWithPart("horn", "y");
+  servoModel.position.set(1.6, 0, 3.4);
+  servoModel.rotation.y = 0.15;
+  servoModel.visible = false;
+  scene.add(servoModel);
+  const servoHorn = servoModel.getObjectByName("horn");
+
+  const fanModel = assetModels?.createFan ? assetModels.createFan() : placeholderWithPart("blades", "z");
+  fanModel.position.set(7.4, 0, 3.0);
+  fanModel.rotation.y = -0.35;
+  fanModel.visible = false;
+  scene.add(fanModel);
+  const fanBlades = fanModel.getObjectByName("blades");
+  if (assetModels?.createContactShadow) {
+    servoModel.add(assetModels.createContactShadow(4.6, 2.6, 0.5));
+    fanModel.add(assetModels.createContactShadow(3.6, 4.4, 0.5));
+  }
 
   const ledRedLens = ledRedModel.getObjectByName("lens");
   const ledGreenLens = ledGreenModel.getObjectByName("lens");
@@ -1417,7 +1469,8 @@ export function createBoard(rootElement) {
   const activePinLabels = [];
 
   function rebuildPinLabels(usedPins, faultSet) {
-    labelsLayer.innerHTML = "";
+    // Only pin labels: role labels share this layer and are rebuilt separately.
+    for (const item of activePinLabels) item.el.remove();
     activePinLabels.length = 0;
 
     [...usedPins].forEach((pinName, idx) => {
@@ -1428,7 +1481,7 @@ export function createBoard(rootElement) {
       if (faultSet.has(pinName)) {
         el.classList.add("board-pin-label--fault");
       }
-      el.textContent = pinName;
+      el.textContent = pinLabel(pinName);
       labelsLayer.appendChild(el);
       const isAnalogOrPower = pinName.startsWith("A") || pinName === "5V" || pinName === "GND";
       const numericPin = Number.parseInt(pinName, 10);
@@ -1445,10 +1498,25 @@ export function createBoard(rootElement) {
   }
 
   const projVec = new THREE.Vector3();
+  // Viewport size cached by handleResize: reading clientWidth here after the previous label
+  // writes forced a synchronous layout on every call.
+  let viewW = 1;
+  let viewH = 1;
+
   function updatePinLabelPositions() {
     if (actionTarget) positionLedAction();
-    const w = viewport.clientWidth;
-    const h = viewport.clientHeight;
+    const w = viewW;
+    const h = viewH;
+    for (const item of roleLabels) {
+      item.model.getWorldPosition(projVec);
+      projVec.y += item.lift;
+      projVec.project(camera);
+      const visible = projVec.z < 1 && projVec.x > -1 && projVec.x < 1 && projVec.y > -1 && projVec.y < 1;
+      item.el.style.display = visible ? "" : "none";
+      if (visible) {
+        item.el.style.transform = `translate(${((projVec.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-projVec.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
+      }
+    }
     if (w <= 0 || h <= 0) return;
 
     for (const item of activePinLabels) {
@@ -1466,8 +1534,8 @@ export function createBoard(rootElement) {
         item.el.style.display = "none";
       } else {
         item.el.style.display = "";
-        item.el.style.left = `${x.toFixed(1)}px`;
-        item.el.style.top = `${y.toFixed(1)}px`;
+        // transform only: composited, no layout
+        item.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
       }
     }
   }
@@ -1507,6 +1575,10 @@ export function createBoard(rootElement) {
   let isPaused = false;
 
   const anim = {
+    servoAngle: 90,
+    servoTarget: 90,
+    fanSpeed: 0, // revolutions per second
+    fanTarget: 0,
     statusColor: colors.fault.clone(),
     statusIntensity: 2.4,
     ledRedIntensity: 0,
@@ -1590,9 +1662,10 @@ export function createBoard(rootElement) {
     camResetEndMs = 0;
     requestRender();
   });
+  // Labels are repositioned once per rendered frame (in tick), not on every pointer event:
+  // OrbitControls fires "change" several times per frame while dragging.
   controls.addEventListener("change", () => {
     controlsSettled = false;
-    updatePinLabelPositions();
     requestRender();
   });
 
@@ -1684,6 +1757,8 @@ export function createBoard(rootElement) {
       led_green: ledGreenModel,
       buzzer: buzzerModel,
       sensor: sensorModel,
+      servo: servoModel,
+      fan: fanModel,
     };
     const faultSet = new Set(state.fault_pins);
 
@@ -1771,6 +1846,8 @@ export function createBoard(rootElement) {
   });
   const pinTargetMat = new THREE.MeshBasicMaterial({ color: tokens["--accent"], transparent: true, opacity: 0.85 });
   const pinTargetHoverMat = new THREE.MeshBasicMaterial({ color: tokens["--fixed"] });
+  // Non-PWM pins while a servo/fan wire is held: still clickable (mis-plugging is part of the game).
+  const pinTargetDimMat = new THREE.MeshBasicMaterial({ color: tokens["--accent"], transparent: true, opacity: 0.25 });
   const pinTargetGeo = new THREE.TorusGeometry(0.17, 0.04, 6, 18);
   pinTargetGeo.rotateX(Math.PI / 2);
   const hitGeo = new THREE.SphereGeometry(0.26, 8, 6);
@@ -1850,7 +1927,11 @@ export function createBoard(rootElement) {
       hit.userData = { kind: "pin", pin };
       pickGroup.add(hit);
       if (!used.has(pin)) {
-        const ring = new THREE.Mesh(pinTargetGeo, pin === hoverPin ? pinTargetHoverMat : pinTargetMat);
+        const needsPwm = heldKey === "servo" || heldKey === "fan";
+        const ring = new THREE.Mesh(
+          pinTargetGeo,
+          pin === hoverPin ? pinTargetHoverMat : needsPwm && !PWM_PINS.has(pin) ? pinTargetDimMat : pinTargetMat
+        );
         ring.position.copy(wp).add(new THREE.Vector3(0, 0.05, 0));
         ring.userData = { pin };
         pinTargetsGroup.add(ring);
@@ -1914,6 +1995,7 @@ export function createBoard(rootElement) {
     rebuildWires();
     refreshPinLabels();
     unfocusHeader();
+    maybeClearGhost();
     if (changed) {
       const wp = new THREE.Vector3();
       devBoard.getObjectByName(`pin_${pin}`)?.getWorldPosition(wp);
@@ -1943,8 +2025,9 @@ export function createBoard(rootElement) {
     model.getWorldPosition(wp);
     wp.y += 1.6;
     wp.project(camera);
-    ledActionBtn.style.left = `${((wp.x * 0.5 + 0.5) * viewport.clientWidth).toFixed(1)}px`;
-    ledActionBtn.style.top = `${((-wp.y * 0.5 + 0.5) * viewport.clientHeight).toFixed(1)}px`;
+    const x = (wp.x * 0.5 + 0.5) * viewW;
+    const y = (-wp.y * 0.5 + 0.5) * viewH;
+    ledActionBtn.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   function showLedAction(color) {
@@ -1962,6 +2045,7 @@ export function createBoard(rootElement) {
   function flipLed(color) {
     edit.led_polarity[color] = edit.led_polarity[color] === "reversed" ? "normal" : "reversed";
     applyLedPolarityTargets();
+    maybeClearGhost();
     emitChange();
   }
 
@@ -2090,7 +2174,8 @@ export function createBoard(rootElement) {
       if (freePin !== hoverPin) {
         hoverPin = freePin;
         for (const ring of pinTargetsGroup.children) {
-          ring.material = ring.userData.pin === hoverPin ? pinTargetHoverMat : pinTargetMat;
+          const dim = (heldKey === "servo" || heldKey === "fan") && !PWM_PINS.has(ring.userData.pin);
+          ring.material = ring.userData.pin === hoverPin ? pinTargetHoverMat : dim ? pinTargetDimMat : pinTargetMat;
           ring.scale.setScalar(ring.userData.pin === hoverPin ? 1.35 : 1);
         }
         requestRender();
@@ -2153,6 +2238,8 @@ export function createBoard(rootElement) {
   }
 
   function resetEdit() {
+    clearHighlight();
+    clearGhost();
     edit = cloneEdit({ wiring: state.wiring, led_polarity: state.led_polarity });
     heldKey = null;
     hideLedAction();
@@ -2166,6 +2253,145 @@ export function createBoard(rootElement) {
     if (typeof callback !== "function") return () => {};
     changeListeners.add(callback);
     return () => changeListeners.delete(callback);
+  }
+
+  // -------------------------------------------------------------------------
+  // PRD 13: role labels, hint highlight and ghost wire
+  // -------------------------------------------------------------------------
+
+  const COMPONENT_NAMES = {
+    led_red: "LED merah",
+    led_green: "LED hijau",
+    buzzer: "Buzzer",
+    sensor: "Sensor",
+    servo: "Servo",
+    fan: "Kipas",
+  };
+
+  function modelOf(key) {
+    return {
+      led_red: ledRedModel,
+      led_green: ledGreenModel,
+      buzzer: buzzerModel,
+      sensor: sensorModel,
+      servo: servoModel,
+      fan: fanModel,
+    }[key];
+  }
+
+  // Role labels ("Servo · Palang parkir") ride above each used component; positioned in
+  // updatePinLabelPositions together with the pin labels.
+  const roleLabels = [];
+  function rebuildRoleLabels() {
+    for (const item of roleLabels) item.el.remove();
+    roleLabels.length = 0;
+    for (const [key] of SLOT_ORDER) {
+      const model = modelOf(key);
+      if (!state.wiring[key] || !model || !model.visible) continue;
+      const el = document.createElement("div");
+      el.className = "board-role-label";
+      const role = state.roles?.[key];
+      el.textContent = role ? `${COMPONENT_NAMES[key]} · ${role}` : COMPONENT_NAMES[key];
+      labelsLayer.appendChild(el);
+      const box = new THREE.Box3().setFromObject(model);
+      roleLabels.push({ key, el, model, lift: Math.max(0.6, box.max.y - model.getWorldPosition(new THREE.Vector3()).y + 0.5) });
+    }
+    updatePinLabelPositions();
+  }
+
+  const highlightGroup = new THREE.Group();
+  const ghostGroup = new THREE.Group();
+  scene.add(highlightGroup, ghostGroup);
+  const highlightMat = new THREE.MeshBasicMaterial({ color: tokens["--accent"], transparent: true, opacity: 0.8, depthWrite: false });
+  const ghostMat = new THREE.MeshBasicMaterial({ color: tokens["--fixed"], transparent: true, opacity: 0.4, depthWrite: false });
+  const highlightRingGeo = new THREE.TorusGeometry(1, 0.06, 6, 40);
+  highlightRingGeo.rotateX(Math.PI / 2);
+  let ghostSpec = null;
+
+  function clearHighlight() {
+    highlightGroup.clear();
+    requestRender();
+  }
+
+  // Pulsing rings around components and on pins (hint level 1).
+  function highlight({ components = [], pins = [] } = {}) {
+    clearHighlight();
+    scene.updateMatrixWorld(true);
+    const wp = new THREE.Vector3();
+    for (const key of components) {
+      const model = modelOf(key);
+      if (!model || !model.visible) continue;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const ring = new THREE.Mesh(highlightRingGeo, highlightMat);
+      box.getCenter(wp);
+      ring.position.set(wp.x, 0.05, wp.z);
+      ring.userData.baseScale = Math.max(0.5, Math.max(size.x, size.z) * 0.65);
+      highlightGroup.add(ring);
+    }
+    for (const pin of pins) {
+      const p = pinWorld(pin);
+      if (!p) continue;
+      const ring = new THREE.Mesh(highlightRingGeo, highlightMat);
+      ring.position.copy(p).add(new THREE.Vector3(0, 0.06, 0));
+      ring.userData.baseScale = 0.24;
+      highlightGroup.add(ring);
+    }
+    requestRender();
+  }
+
+  function clearGhost() {
+    for (const o of ghostGroup.children) if (o.geometry && o.geometry !== hitGeo && o.userData.ownGeometry) o.geometry.dispose();
+    ghostGroup.clear();
+    ghostSpec = null;
+    requestRender();
+  }
+
+  // Hint level 3: translucent wire to the right pin, or a turn arrow over a reversed LED.
+  function showGhost(spec) {
+    clearGhost();
+    if (!spec || !spec.component) return;
+    const model = modelOf(spec.component);
+    if (!model || !model.visible) return;
+    ghostSpec = { ...spec };
+    scene.updateMatrixWorld(true);
+    if (spec.pin) {
+      const end = pinWorld(spec.pin);
+      if (!end) return;
+      const start = new THREE.Vector3();
+      (model.getObjectByName("anchor_leg") || model).getWorldPosition(start);
+      const mid1 = start.clone().lerp(end, 0.3);
+      mid1.y = Math.max(start.y, end.y) + 2.6;
+      const mid2 = start.clone().lerp(end, 0.7);
+      mid2.y = Math.max(start.y, end.y) + 2.2;
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([start, mid1, mid2, end]), 32, 0.09, 8, false), ghostMat);
+      tube.userData.ownGeometry = true;
+      const ring = new THREE.Mesh(highlightRingGeo, ghostMat);
+      ring.position.copy(end).add(new THREE.Vector3(0, 0.06, 0));
+      ring.scale.setScalar(0.3);
+      ghostGroup.add(tube, ring);
+    } else if (spec.polarity) {
+      const wp = new THREE.Vector3();
+      model.getWorldPosition(wp);
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.06, 6, 24, Math.PI * 1.5), ghostMat);
+      arc.userData.ownGeometry = true;
+      arc.rotation.x = -Math.PI / 2;
+      arc.position.copy(wp).add(new THREE.Vector3(0, 1.6, 0));
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 10), ghostMat);
+      tip.userData.ownGeometry = true;
+      tip.rotation.z = Math.PI / 2;
+      tip.position.copy(wp).add(new THREE.Vector3(0.6, 1.6, -0.12));
+      ghostGroup.add(arc, tip);
+    }
+    requestRender();
+  }
+
+  // Ghost disappears once the player has done what it showed.
+  function maybeClearGhost() {
+    if (!ghostSpec) return;
+    const { component, pin, polarity } = ghostSpec;
+    const colour = component === "led_red" ? "red" : component === "led_green" ? "green" : null;
+    if ((pin && edit.wiring[component] === pin) || (polarity && colour && edit.led_polarity[colour] === polarity)) clearGhost();
   }
 
   function normalizeState(raw) {
@@ -2246,6 +2472,18 @@ export function createBoard(rootElement) {
         red: polarity(raw.led_polarity?.red, "red"),
         green: polarity(raw.led_polarity?.green, "green"),
       },
+      servo:
+        wiring.servo && raw.servo && Number.isFinite(Number(raw.servo.angle))
+          ? { angle: THREE.MathUtils.clamp(Number(raw.servo.angle), 0, 180) }
+          : wiring.servo
+            ? { angle: 90 }
+            : null,
+      fan: wiring.fan && ["off", "slow", "fast"].includes(raw.fan) ? raw.fan : "off",
+      roles: Object.fromEntries(
+        SLOT_ORDER.map(([key]) => [key, raw.roles?.[key]])
+          .filter(([key, v]) => wiring[key] && typeof v === "string" && v.trim())
+          .map(([key, v]) => [key, v.trim().slice(0, 24)])
+      ),
     };
   }
 
@@ -2288,6 +2526,12 @@ export function createBoard(rootElement) {
     ledRedModel.visible = Boolean(state.wiring.led_red);
     ledGreenModel.visible = Boolean(state.wiring.led_green);
     buzzerModel.visible = Boolean(state.wiring.buzzer);
+    servoModel.visible = Boolean(state.wiring.servo);
+    fanModel.visible = Boolean(state.wiring.fan);
+    if (state.servo) anim.servoTarget = state.servo.angle;
+    anim.fanTarget = { off: 0, slow: 2, fast: 6 }[state.fan] ?? 0;
+    clearHighlight();
+    clearGhost();
     ensureSensorModel(state.sensor);
 
     const wiringSig = JSON.stringify({
@@ -2331,6 +2575,7 @@ export function createBoard(rootElement) {
     buzzerAudio.setMode(state.wiring.buzzer ? state.buzzer : "off");
     serial.setLines(state.serial);
 
+    rebuildRoleLabels();
     updateMultimeterDisplay();
     requestRender();
   }
@@ -2689,6 +2934,37 @@ export function createBoard(rootElement) {
       }
     }
 
+    // 7b. Servo horn and fan blades (PRD 13.2)
+    if (servoHorn && servoModel.visible) {
+      const d = anim.servoTarget - anim.servoAngle;
+      if (Math.abs(d) > 0.3) {
+        anim.servoAngle += calmMotion ? d : d * Math.min(1, dt * 9);
+        keepAlive = true;
+      } else {
+        anim.servoAngle = anim.servoTarget;
+      }
+      servoHorn.rotation.y = THREE.MathUtils.degToRad(anim.servoAngle);
+    }
+    if (fanBlades && fanModel.visible) {
+      const target = calmMotion ? 0 : anim.fanTarget;
+      anim.fanSpeed += (target - anim.fanSpeed) * Math.min(1, dt * (target > anim.fanSpeed ? 3 : 1.2));
+      if (anim.fanSpeed > 0.02) {
+        fanBlades.rotation.z -= anim.fanSpeed * Math.PI * 2 * dt;
+        ambientAlive = true;
+      } else {
+        anim.fanSpeed = 0;
+      }
+    }
+
+    // 7c. Hint highlight pulse (PRD 13.5)
+    if (highlightGroup.children.length > 0 || ghostGroup.children.length > 0) {
+      const pulse = calmMotion ? 0.75 : 0.5 + 0.5 * Math.sin(nowMs * 0.007);
+      highlightMat.opacity = 0.35 + pulse * 0.55;
+      for (const ring of highlightGroup.children) ring.scale.setScalar(ring.userData.baseScale * (0.95 + pulse * 0.15));
+      ghostMat.opacity = 0.25 + pulse * 0.3;
+      if (!calmMotion) ambientAlive = true;
+    }
+
     // 8. Particle sparks
     let activeSparks = false;
     for (const p of sparkPool) {
@@ -2720,25 +2996,70 @@ export function createBoard(rootElement) {
     }
   }
 
+  // Render-resolution budget: a fullscreen canvas on an iGPU is mostly fill-rate bound,
+  // so large canvases are drawn at most ~1.1 MP and upscaled by the browser.
+  const MAX_RENDER_PIXELS = 1.1e6;
+  let renderScale = 1; // manual multiplier (setRenderScale); 1 = budget only
+  let budgetEnabled = true;
+
+  function applyPixelRatio(w, h) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const budget = budgetEnabled ? Math.min(1, Math.sqrt(MAX_RENDER_PIXELS / (w * h * dpr * dpr))) : 1;
+    renderer.setPixelRatio(dpr * budget * renderScale);
+  }
+
+  // Parts of the board covered by floating UI, from CSS custom properties on the root
+  // (e.g. `#board-root { --board-inset-left: 392px; }`). The scene is centred in what is left.
+  const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+  function readInsets() {
+    const cs = getComputedStyle(rootElement);
+    let changed = false;
+    for (const side of ["left", "right", "top", "bottom"]) {
+      const v = Number.parseFloat(cs.getPropertyValue(`--board-inset-${side}`)) || 0;
+      if (v !== insets[side]) {
+        insets[side] = v;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function handleResize() {
+    readInsets();
     const w = Math.max(1, viewport.clientWidth);
     const h = Math.max(1, viewport.clientHeight);
-    const aspect = w / h;
-    camera.aspect = aspect;
-    // Widen FOV gently on narrower viewports so board + multimeter stay framed
+    viewW = w;
+    viewH = h;
+    const freeW = Math.max(160, w - insets.left - insets.right);
+    const freeH = Math.max(120, h - insets.top - insets.bottom);
+    camera.aspect = w / h;
+    // Frame for the free area: widen FOV gently when it is narrow.
+    const freeAspect = freeW / freeH;
     camera.fov =
-      aspect < 1.85 ? Math.min(50, 38 * Math.pow(1.85 / Math.max(0.75, aspect), 0.42)) : 38;
+      freeAspect < 1.85 ? Math.min(50, 38 * Math.pow(1.85 / Math.max(0.75, freeAspect), 0.42)) : 38;
+    if (insets.left || insets.right || insets.top || insets.bottom) {
+      // Shift the projection so the scene centre lands in the middle of the free area.
+      camera.setViewOffset(w, h, -(insets.left - insets.right) / 2, -(insets.top - insets.bottom) / 2, w, h);
+    } else {
+      camera.clearViewOffset();
+    }
     camera.updateProjectionMatrix();
+    applyPixelRatio(w, h);
     renderer.setSize(w, h, false);
     updatePinLabelPositions();
     requestRender();
   }
 
-  const resizeObserver = new ResizeObserver(handleResize);
+  // Insets can change through CSS alone (a panel collapses), which ResizeObserver does not see.
+  const insetPoll = setInterval(() => {
+    if (readInsets()) handleResize();
+  }, 400);
+
+  const resizeObserver = new ResizeObserver(() => handleResize());
   resizeObserver.observe(viewport);
   handleResize();
 
-  return {
+  const api = {
     setState,
     celebrate,
     fail,
@@ -2746,6 +3067,16 @@ export function createBoard(rootElement) {
     setMuted,
     setPaused,
     setEditable,
+    highlight,
+    clearHighlight,
+    showGhost,
+    clearGhost,
+    // Multiplies the render resolution (0.4–1); `budget: false` turns the ~1.1 MP cap off (for A/B tests).
+    setRenderScale(scale, { budget = true } = {}) {
+      renderScale = Math.min(1, Math.max(0.4, Number(scale) || 1));
+      budgetEnabled = budget;
+      handleResize();
+    },
     getEdit,
     setEdit,
     resetEdit,
@@ -2796,6 +3127,7 @@ export function createBoard(rootElement) {
       resetCamBtn.removeEventListener("click", resetCameraView);
       renderer.domElement.removeEventListener("dblclick", resetCameraView);
       resizeObserver.disconnect();
+      clearInterval(insetPoll);
       window.removeEventListener("pointerdown", handleUserGesture);
       window.removeEventListener("keydown", handleUserGesture);
       window.removeEventListener("keydown", onKeyDown);
@@ -2824,4 +3156,7 @@ export function createBoard(rootElement) {
       renderer.dispose();
     },
   };
+  api._debug = { renderer, scene, camera, controls, devBoard, breadboard, multimeter, wiresGroup };
+  window.__ftcBoard = api; // debugging handle for DevTools and automated checks
+  return api;
 }

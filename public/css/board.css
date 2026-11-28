@@ -42,6 +42,9 @@
 
 .board-pin-label {
   position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
   transform: translate(-50%, -100%);
   padding: 2px 5px;
   border-radius: 2px;
@@ -236,6 +239,8 @@
 
 .board-action-btn {
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -100%);
   pointer-events: auto;
   min-height: 36px;
@@ -263,4 +268,24 @@
 
 .board-viewport--editable {
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* PRD 13: role labels over components ("Servo · Palang parkir") */
+.board-role-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  transform: translate(-50%, -100%);
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--pcb);
+  background: var(--accent);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
 }

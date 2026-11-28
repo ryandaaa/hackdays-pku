@@ -28,6 +28,8 @@ const REQUIRED = {
     `createSensor(${t})`, [() => M.createSensor(t), t === "BUTTON" ? ["anchor_leg", "cap"] : ["anchor_leg"]],
   ])),
   createMultimeter: [() => M.createMultimeter(), ["lcd_screen"]],
+  createServo: [() => M.createServo(), ["horn", "anchor_leg"]],
+  createFan: [() => M.createFan(), ["blades", "anchor_leg"]],
   createDeskMat: [() => M.createDeskMat(), []],
 };
 
