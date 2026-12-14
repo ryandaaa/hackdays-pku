@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://cirlearn.vercel.app/sitemap.xml
+Sitemap: https://telurgulung.web.id/sitemap.xml
