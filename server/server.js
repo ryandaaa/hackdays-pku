@@ -776,8 +776,10 @@ app.use("/api", (_req, res) => {
   return res.status(404).json({ error: "Endpoint tidak ditemukan." });
 });
 
-app.listen(PORT, () => {
+if (!process.env.VERCEL) app.listen(PORT, () => {
   console.log(
     `cirlearn server listening on http://localhost:${PORT} (mode=${getGameMode()}, model=${getGeminiModel()}, gemini=${isGeminiConfigured()})`
   );
 });
+
+export default app;
